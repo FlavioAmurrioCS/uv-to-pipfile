@@ -39,7 +39,15 @@ if TYPE_CHECKING:
         markers: NotRequired[str]
         ref: str
 
-    PipenvPackage: TypeAlias = "_PipenvPackage | _PipenvEditablePackage | _PipenvGitPackage"
+    class _PipenvUrlPackage(TypedDict):
+        extras: NotRequired[list[str]]
+        file: str
+        hashes: list[str]
+        markers: NotRequired[str]
+
+    PipenvPackage: TypeAlias = (
+        "_PipenvPackage | _PipenvEditablePackage | _PipenvGitPackage | _PipenvUrlPackage"
+    )
 
     class _PipfileLockSource(TypedDict):
         name: str
@@ -193,6 +201,18 @@ def parse_requirements(requirements_txt: str) -> tuple[dict[str, PipenvPackage],
                 pkg = {
                     "git": git,
                     "ref": ref,
+                }
+            elif "@" in package:
+                name, _, url = package.partition("@")
+                name = name.strip()
+                url = url.strip()
+                extras = ""
+                if "[" in name:
+                    name, extras = name.split("[", maxsplit=1)
+                    extras = extras.rstrip("]")
+                pkg = {
+                    "file": url,
+                    "hashes": hashes,
                 }
             else:
                 name, _, version = package.partition("==")
