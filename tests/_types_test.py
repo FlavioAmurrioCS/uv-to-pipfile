@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-
-from typing_extensions import Literal
+from typing import Literal
 
 if TYPE_CHECKING:
+    from typing import TypeAlias
     from typing import TypedDict
-    from typing import Union
-
-    from typing_extensions import TypeAlias
 
     class Uv(TypedDict):
         sources: dict[str, dict[str, str]]
@@ -45,7 +42,7 @@ if TYPE_CHECKING:
     class Requires(TypedDict):
         python_version: str
 
-    Packages: TypeAlias = "dict[str, Union[str, dict[str,str]]]"
+    Packages: TypeAlias = "dict[str, str | dict[str, str]]"
 
     Pipfile = TypedDict(
         "Pipfile",

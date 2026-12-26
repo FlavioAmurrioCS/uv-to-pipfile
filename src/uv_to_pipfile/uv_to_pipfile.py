@@ -1,15 +1,14 @@
 #!/usr/bin/env pipx run
 # /// script
-# requires-python = ">=3.8"
-# dependencies = [
-#     "tomli>=1.1.0 ; python_full_version < '3.11'",
-# ]
+# requires-python = ">=3.11"
+# dependencies = []
 # ///
 from __future__ import annotations
 
 import os
 import re
 import sys
+import tomllib
 
 if os.getenv("GET_VENV") == "1":
     print(sys.executable)
@@ -22,13 +21,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Any
     from typing import Final
+    from typing import NotRequired
+    from typing import TypeAlias
     from typing import TypedDict
-    from typing import Union
+    from typing import TypeGuard
 
     from _typeshed import Incomplete
-    from typing_extensions import NotRequired
-    from typing_extensions import TypeAlias
-    from typing_extensions import TypeGuard
 
     class Sdist(TypedDict):
         url: str
@@ -122,9 +120,9 @@ if TYPE_CHECKING:
         },
     )
 
-    RootPackage: TypeAlias = Union[EditablePackage, VirtualPackage]
+    RootPackage: TypeAlias = EditablePackage | VirtualPackage
 
-    Package: TypeAlias = Union[RegistryPackage, GitPackage, UrlPackage, RootPackage]
+    Package: TypeAlias = RegistryPackage | GitPackage | UrlPackage | RootPackage
 
     UVLock = TypedDict(
         "UVLock",
@@ -206,20 +204,6 @@ def editable_package_to_dict(package: EditablePackage) -> dict[str, Any]:
 
 
 def load_toml(file: str) -> Incomplete:
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        try:
-            import tomli as tomllib
-        except ImportError:
-            script_name = os.path.basename(__file__)
-            print("Please do ONE of the following:")
-            print(" - Run this script with Python >=3.11")
-            print(" - Run this script with PEP723 compliant tools such as:")
-            print(f"   - pipx run {script_name}")
-            print(f"   - uv run {script_name}")
-            print(f"   - hatch run {script_name}")
-            raise
     with open(file, "rb") as f:
         return tomllib.load(f)
 
@@ -341,6 +325,8 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
     if len(sources) != 1:
         print(f"Expected exactly one registry, got {len(sources)}")
 
+    default: dict[str, Any] = {}
+    develop: dict[str, Any] = {}
     pipfile_lock_data: Final = {
         "_meta": {
             "hash": {"sha256": "UVLOCK"},
@@ -348,8 +334,8 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             "requires": {"python_version": python_version(uv_lock)},
             "sources": sources,
         },
-        "default": {},
-        "develop": {},
+        "default": default,
+        "develop": develop,
     }
 
     queue: deque[Dependency] = deque()

@@ -1,0 +1,12 @@
+arbitre
+changie
+pyrefly
+ryl
+tombi
+ty
+uv-to-pipfile
+uv_to_pipfile
+zizmor
+uv
+Pipenv
+Pipfile

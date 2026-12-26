@@ -1,23 +1,23 @@
-# flake8: noqa: S603
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import tempfile
 
+from tests.utils_test import PYTHON
+from tests.utils_test import load_lock
+from tests.utils_test import run
 from tests.utils_test import work_in_directory
 from uv_to_pipfile.uv_to_pipfile2 import main
 
 URL = "https://files.pythonhosted.org/packages/6b/77/7440a06a8ead44c7757a64362dd22df5760f9b12dc5f11b6188cd2fc27a0/pytest-8.3.3-py3-none-any.whl"
 
-PYPROJECT = f'''
+PYPROJECT = f"""
 [project]
 name = "foo"
 version = "0.1.0"
 description = "test"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
   "pytest",
 ]
@@ -28,7 +28,7 @@ pytest = {{ url = "{URL}" }}
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
-'''
+"""
 
 
 def test_url_sourced_package_in_uv_lock() -> None:
@@ -36,12 +36,11 @@ def test_url_sourced_package_in_uv_lock() -> None:
         with open(os.path.join(tmp, "pyproject.toml"), "w") as f:
             f.write(PYPROJECT)
         with open(os.path.join(tmp, ".python-version"), "w") as f:
-            f.write("3.12\n")
+            f.write(f"{PYTHON}\n")
         with work_in_directory(tmp):
-            subprocess.run(("uv", "lock"), check=True)
+            run("uv", "lock", f"--python={PYTHON}")
             main(["--uv-lock", "uv.lock"])
-            with open("Pipfile.lock") as f:
-                generated = json.load(f)
+            generated = load_lock("Pipfile.lock")
 
             default = generated["default"]
             assert "pytest" in default, f"Expected 'pytest' entry, got keys: {sorted(default)}"
