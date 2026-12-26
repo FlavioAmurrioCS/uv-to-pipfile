@@ -47,6 +47,9 @@ if TYPE_CHECKING:
     class EditableSource(TypedDict):
         editable: str
 
+    class UrlSource(TypedDict):
+        url: str
+
     class Dependency(TypedDict):
         name: str
         marker: NotRequired[str]
@@ -107,9 +110,21 @@ if TYPE_CHECKING:
         },
     )
 
+    UrlPackage = TypedDict(
+        "UrlPackage",
+        {
+            "name": str,
+            "version": str,
+            "source": UrlSource,
+            "dependencies": NotRequired[list[Dependency]],
+            "wheels": NotRequired[list[Sdist]],
+            "optional-dependencies": NotRequired[dict[str, list[Dependency]]],
+        },
+    )
+
     RootPackage: TypeAlias = Union[EditablePackage, VirtualPackage]
 
-    Package: TypeAlias = Union[RegistryPackage, GitPackage, RootPackage]
+    Package: TypeAlias = Union[RegistryPackage, GitPackage, UrlPackage, RootPackage]
 
     UVLock = TypedDict(
         "UVLock",
@@ -142,6 +157,10 @@ def is_git_package(package: Package) -> TypeGuard[GitPackage]:
     return "git" in package["source"]
 
 
+def is_url_package(package: Package) -> TypeGuard[UrlPackage]:
+    return "url" in package["source"]
+
+
 ###############################################################################
 
 
@@ -164,6 +183,18 @@ def git_package_to_dict(package: GitPackage) -> dict[str, Any]:
     return {
         "git": git,
         "ref": ref,
+    }
+
+
+def url_package_to_dict(package: UrlPackage) -> dict[str, Any]:
+    hashes = []
+    if "wheels" in package:
+        hashes.extend([wheel["hash"] for wheel in package["wheels"]])
+    extras = list(package.get("optional-dependencies", {}).keys())
+    return {
+        **({} if not extras else {"extras": extras}),
+        "file": package["source"]["url"],
+        "hashes": hashes,
     }
 
 
@@ -241,6 +272,7 @@ def python_version(uv_lock: str) -> str:
 class ParsedPackages(NamedTuple):
     git_packages: dict[str, GitPackage]
     registry_packages: dict[str, RegistryPackage]
+    url_packages: dict[str, UrlPackage]
     root_package: RootPackage
     editable_packages: dict[str, EditablePackage]
     virtual_packages: dict[str, VirtualPackage]
@@ -252,6 +284,7 @@ def parse_packages(
     data: UVLock = load_toml(uv_lock)
     git_packages: dict[str, GitPackage] = {}
     registry_packages: dict[str, RegistryPackage] = {}
+    url_packages: dict[str, UrlPackage] = {}
     root_packages: dict[str, RootPackage] = {}
     editable_packages: dict[str, EditablePackage] = {}
     virtual_packages: dict[str, VirtualPackage] = {}
@@ -261,6 +294,8 @@ def parse_packages(
             root_packages[package["name"]] = package
         elif is_git_package(package):
             git_packages[package["name"]] = package
+        elif is_url_package(package):
+            url_packages[package["name"]] = package
         elif is_registry_package(package):
             registry_packages[package["name"]] = package
         elif is_editable_package(package):
@@ -276,6 +311,7 @@ def parse_packages(
     return ParsedPackages(
         git_packages=git_packages,
         registry_packages=registry_packages,
+        url_packages=url_packages,
         root_package=root_package,
         editable_packages=editable_packages,
         virtual_packages=virtual_packages,
@@ -293,6 +329,7 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
     parsed_packages = parse_packages(uv_lock)
     git_packages = parsed_packages.git_packages
     registry_packages = parsed_packages.registry_packages
+    url_packages = parsed_packages.url_packages
     root_package = parsed_packages.root_package
     editable_packages = parsed_packages.editable_packages
     # virtual_packages = parsed_packages.virtual_packages
@@ -338,6 +375,12 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             queue.extend(registry_package.get("dependencies", []))
             for pkg in registry_package.get("optional-dependencies", {}).values():
                 queue.extend(pkg)
+        elif dep_name in url_packages:
+            url_package = url_packages[dep_name]
+            pipfile_lock_data["default"][dep_name] = url_package_to_dict(url_package)
+            queue.extend(url_package.get("dependencies", []))
+            for pkg in url_package.get("optional-dependencies", {}).values():
+                queue.extend(pkg)
         elif dep_name in editable_packages:
             editable_package = editable_packages[dep_name]
             pipfile_lock_data["default"][dep_name] = editable_package_to_dict(editable_package)
@@ -361,6 +404,12 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             pipfile_lock_data["develop"][dep_name] = registry_package_to_dict(registry_package)
             queue.extend(registry_package.get("dependencies", []))
             for pkg in registry_package.get("optional-dependencies", {}).values():
+                queue.extend(pkg)
+        elif dep_name in url_packages:
+            url_package = url_packages[dep_name]
+            pipfile_lock_data["develop"][dep_name] = url_package_to_dict(url_package)
+            queue.extend(url_package.get("dependencies", []))
+            for pkg in url_package.get("optional-dependencies", {}).values():
                 queue.extend(pkg)
         elif dep_name in editable_packages:
             editable_package = editable_packages[dep_name]
