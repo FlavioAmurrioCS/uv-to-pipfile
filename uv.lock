@@ -479,7 +479,7 @@ wheels = [
 
 [[package]]
 name = "uv-to-pipfile"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "uv" },
