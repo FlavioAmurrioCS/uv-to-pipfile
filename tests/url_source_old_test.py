@@ -1,23 +1,27 @@
-# flake8: noqa: S603
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import tempfile
+from typing import TYPE_CHECKING
 
+from tests.utils_test import PYTHON
+from tests.utils_test import load_lock
+from tests.utils_test import run
 from tests.utils_test import work_in_directory
 from uv_to_pipfile.uv_to_pipfile import main
 
+if TYPE_CHECKING:
+    from tests._types_test import PipfileLock
+
 URL = "https://files.pythonhosted.org/packages/6b/77/7440a06a8ead44c7757a64362dd22df5760f9b12dc5f11b6188cd2fc27a0/pytest-8.3.3-py3-none-any.whl"
 
-PYPROJECT = f'''
+PYPROJECT = f"""
 [project]
 name = "foo"
 version = "0.1.0"
 description = "test"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
   "pytest",
 ]
@@ -28,15 +32,15 @@ pytest = {{ url = "{URL}" }}
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
-'''
+"""
 
-PYPROJECT_EXTRAS = f'''
+PYPROJECT_EXTRAS = f"""
 [project]
 name = "foo"
 version = "0.1.0"
 description = "test"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
   "pytest[dev]",
 ]
@@ -47,19 +51,18 @@ pytest = {{ url = "{URL}" }}
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
-'''
+"""
 
 
-def _generate_lock(tmp: str, pyproject: str) -> dict:
+def _generate_lock(tmp: str, pyproject: str) -> PipfileLock:
     with open(os.path.join(tmp, "pyproject.toml"), "w") as f:
         f.write(pyproject)
     with open(os.path.join(tmp, ".python-version"), "w") as f:
-        f.write("3.12\n")
+        f.write(f"{PYTHON}\n")
     with work_in_directory(tmp):
-        subprocess.run(("uv", "lock"), check=True)
+        run("uv", "lock", f"--python={PYTHON}")
         main(["--uv-lock", "uv.lock"])
-        with open("Pipfile.lock") as f:
-            return json.load(f)
+        return load_lock("Pipfile.lock")
 
 
 def test_url_sourced_package_in_old_implementation() -> None:

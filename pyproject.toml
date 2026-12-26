@@ -1,160 +1,104 @@
+#:schema https://www.schemastore.org/pyproject.json
+
 [build-system]
-requires = ["hatchling", "hatch-vcs"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
 
 [project]
 name = "uv-to-pipfile"
-dynamic = ["version"]
+version = "0.0.7"
 description = "A tool to convert uv.lock files to Pipfile.lock."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 keywords = ["pre-commit", "hook", "uv.lock", "Pipfile.lock", "dependency management", "python"]
-authors = [
-  { name = "Flavio Amurrio", email = "25621374+FlavioAmurrioCS@users.noreply.github.com" },
-]
+authors = [{ name = "Flavio Amurrio", email = "25621374+FlavioAmurrioCS@users.noreply.github.com" }]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Python :: Implementation :: PyPy",
+  "Typing :: Typed",
 ]
-dependencies = [
-  "tomli>=1.1.0 ; python_full_version < '3.11'",
-  "uv",
-]
+dependencies = ["uv"]
 
-[project.optional-dependencies]
-tests = [
-  "pytest",
-  "tomli ; python_version < '3.11'",
-  "persistent-cache-decorator",
-  "uv",
+[dependency-groups]
+dev = [
+  { include-group = "test" },
+  { include-group = "types" },
+  { include-group = "lint" },
+]
+test = [
   "pipenv",
+  "pytest",
+  "pytest-cov",
 ]
 types = [
-  "uv-to-pipfile[tests]",
-  "typing-extensions",
-  "mypy",
-  "pyrefly",
-  "pyright[nodejs]",
-  "ty",
+  "ty>=1.5.0",
+  "pyrefly>=1.5.3",
+  { include-group = "test" },
+]
+lint = [
+  "pre-commit>=4.5.0",
+  "ruff>=0.17.8",
 ]
 
 [project.urls]
 Documentation = "https://github.com/FlavioAmurrioCS/uv-to-pipfile#readme"
+Changelog = "https://github.com/FlavioAmurrioCS/uv-to-pipfile/blob/main/CHANGELOG.md"
 Issues = "https://github.com/FlavioAmurrioCS/uv-to-pipfile/issues"
 Source = "https://github.com/FlavioAmurrioCS/uv-to-pipfile"
 
 [project.scripts]
-uv-to-pipfile = "uv_to_pipfile.uv_to_pipfile2:main"
+uv-to-pipfile = "uv_to_pipfile.__main__:main"
 
-###############################################################################
-# region: hatch
-###############################################################################
-[tool.hatch.version]
-source = "vcs"
+################################################################################
+# region: pytest
+################################################################################
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+# strict: strict_config, strict_markers, strict_parametrization_ids, strict_xfail
+strict = true
+addopts = ["-ra", "--cov"]
+################################################################################
+# endregion: pytest
+################################################################################
 
-[tool.hatch.build.hooks.vcs]
-version-file = "src/uv_to_pipfile/_version.py"
-
-[tool.hatch.envs.hatch-test]
-extra-dependencies = [
-  "uv-to-pipfile[tests]",
-]
-
-[tool.hatch.envs.types]
-extra-dependencies = [
-  "mypy>=1.0.0",
-  "uv-to-pipfile[types]",
-]
-
-[tool.hatch.envs.types.scripts]
-check = "mypy --install-types --non-interactive {args:src/uv_to_pipfile tests}"
-
-[[tool.hatch.envs.hatch-test.matrix]]
-python = [
-  "3.9",
-  "3.10",
-  "3.11",
-  "3.12",
-  "3.13",
-  "3.14",
-]
-###############################################################################
-# endregion: hatch
-###############################################################################
-
-###############################################################################
-# region: uv
-###############################################################################
-[tool.uv.pip]
-index-url = "https://pypi.org/simple"
-###############################################################################
-# endregion: uv
-###############################################################################
-
-###############################################################################
+################################################################################
 # region: coverage
-###############################################################################
+################################################################################
 [tool.coverage.run]
 source_pkgs = ["uv_to_pipfile", "tests"]
 branch = true
 parallel = true
-omit = [
-]
+# Measure the console scripts the tests run in a subprocess.
+patch = ["subprocess"]
+omit = []
 
 [tool.coverage.paths]
-uv_to_pipfile = ["src/uv_to_pipfile"]
-tests = ["tests"]
+uv_to_pipfile = ["src/uv_to_pipfile", "*/src/uv_to_pipfile"]
+tests = ["tests", "*/tests"]
 
 [tool.coverage.report]
+show_missing = true
 exclude_lines = [
   "no cov",
   "if __name__ == .__main__.:",
   "if TYPE_CHECKING:",
 ]
-###############################################################################
+################################################################################
 # endregion: coverage
-###############################################################################
+################################################################################
 
-###############################################################################
-# region: pyright
-###############################################################################
-[tool.pyright]
-pythonVersion = "3.9"
-###############################################################################
-# endregion: pyright
-###############################################################################
-
-###############################################################################
-# region: mypy
-###############################################################################
-[tool.mypy]
-python_version = "3.9"
-check_untyped_defs = true
-disallow_any_generics = true
-disallow_incomplete_defs = true
-disallow_untyped_defs = true
-no_implicit_optional = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-###############################################################################
-# endregion: mypy
-###############################################################################
-
-###############################################################################
+################################################################################
 # region: ruff
-###############################################################################
-[tool.hatch.envs.hatch-static-analysis]
-config-path = "none"
-
+################################################################################
 [tool.ruff.lint.isort]
 force-single-line = true
 
@@ -167,13 +111,14 @@ select = [
 ]
 ignore = [
   "COM812",  # missing-trailing-comma
-  "D",       # pydocstyle
+  "CPY001",  # missing-copyright
+  "D",  # pydocstyle
   "ERA001",  # commented-out-code
   "EXE003",  # shebang-missing-python
   "ISC001",  # single-line-implicit-string-concatenation
-  "PTH",     # flake8-use-pathlib
-  "T20",     # flake8-print
-  "PLC0415", # import-outside-top-level
+  "PTH",  # flake8-use-pathlib
+  "T20",  # flake8-print
+  "PLC0415",  # import-outside-top-level
 ]
 
 [tool.ruff.format]
@@ -182,8 +127,31 @@ docstring-code-line-length = 100
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
-  "S101",
+  "PLR2004",  # magic-value-comparison
+  "S101",  # assert
 ]
-###############################################################################
+################################################################################
 # endregion: ruff
-###############################################################################
+################################################################################
+
+################################################################################
+# region: type-checkers
+################################################################################
+[tool.pyrefly]
+# https://pyrefly.org/en/docs/configuration/
+preset = "strict"
+# The tests import from each other.
+search-path = ["src", "."]
+
+[tool.pyrefly.errors]
+# typing.override needs Python 3.12.
+missing-override-decorator = false
+
+[tool.ty.rules]
+# https://docs.astral.sh/ty/reference/configuration/
+all = "error"
+# typing.override needs Python 3.12.
+missing-override-decorator = "ignore"
+################################################################################
+# endregion: type-checkers
+################################################################################

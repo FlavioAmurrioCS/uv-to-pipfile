@@ -3,13 +3,11 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import subprocess
+import sys
 import tempfile
-from pathlib import Path
 from typing import TYPE_CHECKING
-
-from persistent_cache.decorators import persistent_cache
+from typing import cast
 
 from uv_to_pipfile.uv_to_pipfile import load_toml
 
@@ -36,49 +34,28 @@ def work_in_temp_directory() -> Generator[None, None, None]:
         yield
 
 
-@persistent_cache(hours=1)
-def extract_deps(pyproject: str, content: str) -> PipfileLock:  # noqa: ARG001
-    """
-    Convert a pyproject.toml file to a Pipfile.
-    """
-    ptoml: PyProject = load_toml(pyproject)
+# uv picks its newest Python by default, and pipenv the one that runs it.
+PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 
-    version_file = Path(pyproject).parent.joinpath(".python_version")
-    if version_file.exists():
-        with open(version_file) as f:
-            python_version = f.read().strip()
-    else:
-        match = re.search(r"3\.(\d+)", ptoml["project"]["requires-python"])
-        python_version = f"3.{match.group(1)}" if match else "3.11"
 
+def run(*cmd: str, cwd: str | None = None) -> None:
+    subprocess.run(cmd, check=True, cwd=cwd)  # noqa: S603
+
+
+def extract_deps(pyproject: str) -> PipfileLock:
+    """Install the dependencies of a pyproject.toml with pipenv, and return its lock file."""
+    ptoml = cast("PyProject", load_toml(pyproject))
     uv_source = ptoml["tool"]["uv"]["sources"]
-    deps: list[str] = []
-    for dep in ptoml["project"]["dependencies"]:
-        if dep not in uv_source:
-            deps.append(dep)
-        else:
-            deps.append(f"git+{uv_source[dep]['git']}#egg={dep}")
 
-    dev_deps: list[str] = []
-    for dep in ptoml["dependency-groups"].get("dev", []):
-        if dep not in uv_source:
-            dev_deps.append(dep)
-        else:
-            dev_deps.append(f"git+{uv_source[dep]['git']}#{dep}")
+    def requirements(deps: list[str]) -> list[str]:
+        return [f"git+{uv_source[d]['git']}#egg={d}" if d in uv_source else d for d in deps]
 
-    subprocess.run(  # noqa: S603
-        ("pipenv", "install", f"--python={python_version}"),
-        check=True,
-    )
-    if deps:
-        subprocess.run(  # noqa: S603
-            ("pipenv", "install", *deps),
-            check=True,
-        )
-    if dev_deps:
-        subprocess.run(  # noqa: S603
-            ("pipenv", "install", "--dev", *dev_deps),
-            check=True,
-        )
-    with open("Pipfile.lock") as f:
-        return json.load(f)
+    run("pipenv", "install", f"--python={sys.executable}")
+    run("pipenv", "install", *requirements(ptoml["project"]["dependencies"]))
+    run("pipenv", "install", "--dev", *requirements(ptoml["dependency-groups"]["dev"]))
+    return load_lock("Pipfile.lock")
+
+
+def load_lock(path: str) -> PipfileLock:
+    with open(path, encoding="utf-8") as f:
+        return cast("PipfileLock", json.load(f))

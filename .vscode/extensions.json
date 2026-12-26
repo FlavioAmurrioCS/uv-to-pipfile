@@ -1,0 +1,11 @@
+{
+  "recommendations": [
+    "hverlin.mise-vscode",
+    "charliermarsh.ruff",
+    "astral-sh.ty",
+    "tombi-toml.tombi",
+    "owenlamont.ryl",
+    "chrischinchilla.vale-vscode"
+  ],
+  "unwantedRecommendations": ["ms-python.vscode-python-envs"]
+}

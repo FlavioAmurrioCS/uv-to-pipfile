@@ -7,18 +7,21 @@ import os
 import re
 import subprocess
 import tempfile
+from importlib.metadata import version
 from typing import TYPE_CHECKING
 from typing import NamedTuple
+from typing import cast
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
     from argparse import Namespace
     from collections.abc import Generator
+    from collections.abc import Iterable
+    from typing import Literal
+    from typing import NotRequired
+    from typing import Self
+    from typing import TypeAlias
 
-    from typing_extensions import Literal
-    from typing_extensions import NotRequired
-    from typing_extensions import Self
-    from typing_extensions import TypeAlias
     from typing_extensions import TypedDict
 
     class _PipenvPackage(TypedDict):
@@ -83,6 +86,9 @@ class Args(NamedTuple):
         import argparse
 
         parser = argparse.ArgumentParser()
+        parser.add_argument(
+            "--version", action="version", version=f"%(prog)s {version('uv-to-pipfile')}"
+        )
         parser.add_argument("--uv-lock", default="uv.lock")
         parser.add_argument("--python", default=None)
         parser.add_argument("--index-url", default=None)
@@ -121,7 +127,7 @@ def get_python_version(cwd: str) -> str | None:
     with chdir(cwd):
         if os.path.exists("Pipfile.lock"):
             with open("Pipfile.lock") as f:
-                data: PipfileLock = json.load(f)
+                data = cast("PipfileLock", json.load(f))
                 return data["_meta"]["requires"]["python_version"]
         if os.path.exists("Pipfile"):
             with open("Pipfile") as f:
@@ -139,96 +145,103 @@ def get_index_url(cwd: str) -> str | None:
     with chdir(cwd):
         if os.path.exists("Pipfile.lock"):
             with open("Pipfile.lock") as f:
-                data: PipfileLock = json.load(f)
+                data = cast("PipfileLock", json.load(f))
                 sources = data["_meta"]["sources"]
                 if sources:
                     return sources[0]["url"]
     return None
 
 
-def parse_requirements(requirements_txt: str) -> tuple[dict[str, PipenvPackage], str]:  # noqa: C901, PLR0912, PLR0915
+def parse_requirements(requirements_txt: str, cwd: str) -> tuple[dict[str, PipenvPackage], str]:
+    with open(requirements_txt) as f:
+        return parse_requirements_lines(f, cwd)
+
+
+def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
+    f: Iterable[str], cwd: str = "."
+) -> tuple[dict[str, PipenvPackage], str]:
+    """Parse the output of `uv export`, whose paths are relative to `cwd`."""
     ret: dict[str, PipenvPackage] = {}
     _index = ""
-    with open(requirements_txt) as f:
+    hashes: list[str] = []
+    for _line in f:
+        line = _line.strip("\n \\")
+        if not line:
+            continue
+        if line.startswith("#"):
+            continue
+        if line.startswith("-i "):
+            _index = line.split("-i ")[-1]
+            continue
+        if line.startswith("--hash="):
+            hashes.append(line.split("--hash=")[-1])
+            continue
+
+        hashes.sort()
         hashes = []
-        for _line in f:
-            line = _line.strip("\n \\")
-            if not line:
-                continue
-            if line.startswith("#"):
-                continue
-            if line.startswith("-i "):
-                _index = line.split("-i ")[-1]
-                continue
-            if line.startswith("--hash="):
-                hashes.append(line.split("--hash=")[-1])
-                continue
 
-            hashes.sort()
-            hashes = []
+        package, _, markers = line.partition(";")
+        package = package.strip()
+        markers = markers.strip()
 
-            package, _, markers = line.partition(";")
-            package = package.strip()
-            markers = markers.strip()
+        pkg: PipenvPackage
+        extras = ""
+        name = "NOTHING"
 
-            pkg: PipenvPackage
+        if package.startswith("-e "):
+            project_dir = os.path.abspath(os.path.join(cwd, package.split("-e ")[-1]))
+            pyproject_path = os.path.join(project_dir, "pyproject.toml")
+            name = os.path.basename(project_dir)
+            if os.path.exists(pyproject_path):
+                pattern = re.compile(r'name\s*=\s*["\']([^"\']+)["\']')
+                with open(pyproject_path) as pf:
+                    for mline in pf:
+                        match = pattern.search(mline)
+                        if match:
+                            name = match.group(1)
+                            break
+
+            pkg = {
+                "editable": True,
+                "file": line.split("-e ")[-1],
+            }
+        elif "git+" in package:
+            name, _, git_full = package.partition("@")
+            if "[" in name:
+                name, extras = line.strip("]").split("[", maxsplit=1)
+            url, _, ref = git_full.partition("@")
+            _vcs, _, git = url.partition("+")
+            pkg = {
+                "git": git,
+                "ref": ref,
+            }
+        elif "@" in package:
+            name, _, url = package.partition("@")
+            name = name.strip()
+            url = url.strip()
             extras = ""
-            name = "NOTHING"
+            if "[" in name:
+                name, extras = name.split("[", maxsplit=1)
+                extras = extras.rstrip("]")
+            pkg = {
+                "file": url,
+                "hashes": hashes,
+            }
+        else:
+            name, _, version = package.partition("==")
+            extras = ""
+            if "[" in name:
+                name, extras = line.strip("]").split("[", maxsplit=1)
+            pkg = {
+                "hashes": hashes,
+                "version": f"=={version}",
+            }
 
-            if package.startswith("-e "):
-                project_dir = os.path.abspath(package.split("-e ")[-1])
-                pyproject_path = os.path.join(project_dir, "pyproject.toml")
-                name = os.path.basename(project_dir)
-                if os.path.exists(pyproject_path):
-                    pattern = re.compile(r'name\s*=\s*["\']([^"\']+)["\']')
-                    with open(pyproject_path) as pf:
-                        for mline in pf:
-                            match = pattern.search(mline)
-                            if match:
-                                name = match.group(1)
-                                break
-
-                pkg = {
-                    "editable": True,
-                    "file": line.split("-e ")[-1],
-                }
-            elif "git+" in package:
-                name, _, git_full = package.partition("@")
-                if "[" in name:
-                    name, extras = line.strip("]").split("[", maxsplit=1)
-                url, _, ref = git_full.partition("@")
-                _vcs, _, git = url.partition("+")
-                pkg = {
-                    "git": git,
-                    "ref": ref,
-                }
-            elif "@" in package:
-                name, _, url = package.partition("@")
-                name = name.strip()
-                url = url.strip()
-                extras = ""
-                if "[" in name:
-                    name, extras = name.split("[", maxsplit=1)
-                    extras = extras.rstrip("]")
-                pkg = {
-                    "file": url,
-                    "hashes": hashes,
-                }
-            else:
-                name, _, version = package.partition("==")
-                extras = ""
-                if "[" in name:
-                    name, extras = line.strip("]").split("[", maxsplit=1)
-                pkg = {
-                    "hashes": hashes,
-                    "version": f"=={version}",
-                }
-
-            if markers:
-                pkg["markers"] = markers
-            if extras:
-                pkg["extras"] = extras.split(",")
-            ret[name] = pkg
+        if markers:
+            pkg["markers"] = markers
+        if extras:
+            pkg["extras"] = extras.split(",")
+        ret[name] = pkg
     return ret, _index
 
 
@@ -236,7 +249,9 @@ def uv_approach(
     python_version: str, args: Args, rest: list[str]
 ) -> tuple[dict[str, PipenvPackage], dict[str, PipenvPackage], str]:
     cwd = os.path.abspath(os.path.dirname(args.uv_lock))
-    with tempfile.NamedTemporaryFile() as requirements_txt:
+    # Windows doesn't let uv write to a file that is open here, so give it a folder.
+    with tempfile.TemporaryDirectory() as tmp:
+        requirements_txt = os.path.join(tmp, "requirements.txt")
         cmd = (
             "uv",
             "export",
@@ -246,11 +261,11 @@ def uv_approach(
             "--no-header",
             "--quiet",
             "--locked",
-            f"--output-file={requirements_txt.name}",
+            f"--output-file={requirements_txt}",
         )
 
         _result = subprocess.run((*cmd, "--no-dev"), check=True, cwd=cwd, text=True)  # noqa: S603
-        default_packages, index = parse_requirements(requirements_txt.name)
+        default_packages, index = parse_requirements(requirements_txt, cwd)
 
         index_url = (
             args.index_url
@@ -265,7 +280,7 @@ def uv_approach(
         _result = subprocess.run((*cmd, *dev_flags, *rest), check=True, cwd=cwd, text=True)  # noqa: S603
         dev_packages = {
             k: v
-            for k, v in parse_requirements(requirements_txt.name)[0].items()
+            for k, v in parse_requirements(requirements_txt, cwd)[0].items()
             if k not in default_packages
         }
     return default_packages, dev_packages, index_url

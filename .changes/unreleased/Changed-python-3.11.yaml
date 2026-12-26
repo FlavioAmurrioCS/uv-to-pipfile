@@ -1,0 +1,5 @@
+---
+kind: Changed
+body: >-
+  `uv-to-pipfile` now requires Python 3.11 or newer. Users on Python 3.9 and 3.10 can stay on v0.0.7.
+time: 2026-12-26T01:30:00.000000Z

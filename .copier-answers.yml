@@ -1,0 +1,12 @@
+# Changes here will be overwritten by Copier. Run `copier update` instead of editing.
+_commit: v0.7.0
+_src_path: gh:FlavioAmurrioCS/copier-python
+author_email: 25621374+FlavioAmurrioCS@users.noreply.github.com
+author_name: Flavio Amurrio
+copyright_year: '2025'
+description: A tool to convert uv.lock files to Pipfile.lock.
+github_owner: FlavioAmurrioCS
+min_python: '3.11'
+module_name: uv_to_pipfile
+project_name: uv-to-pipfile
+project_type: cli
