@@ -1,6 +1,0 @@
----
-kind: Added
-body: >-
-  `uv-to-pipfile --version` prints the installed version, and
-  `python -m uv_to_pipfile` runs the same command as `uv-to-pipfile`.
-time: 2026-12-26T01:31:00.000000Z

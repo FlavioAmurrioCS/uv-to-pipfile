@@ -1,6 +1,0 @@
----
-kind: Fixed
-body: >-
-  With `--uv-lock`, the project's name comes from the folder of that lock file.
-  It could come from the current folder before.
-time: 2026-12-26T02:20:00.000000Z
