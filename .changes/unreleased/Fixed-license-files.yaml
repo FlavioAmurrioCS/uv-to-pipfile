@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: The package includes the `LICENSE` file. It was missing from the wheel before.
+time: 2026-12-26T05:00:00.000000Z
