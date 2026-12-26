@@ -1,6 +1,0 @@
----
-kind: Fixed
-body: >-
-  Packages installed from a URL get a `file` entry with the URL in
-  `Pipfile.lock`. They got a broken version before.
-time: 2026-12-26T02:10:00.000000Z
