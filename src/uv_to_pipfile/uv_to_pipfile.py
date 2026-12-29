@@ -163,21 +163,30 @@ def is_url_package(package: Package) -> TypeGuard[UrlPackage]:
 ###############################################################################
 
 
-def registry_package_to_dict(
-    package: RegistryPackage, requested_extras: list[str] | None = None
-) -> dict[str, Any]:
+def _hashes(package: RegistryPackage | UrlPackage) -> list[str]:
     hashes = []
     if "sdist" in package:
         hashes.append(package["sdist"]["hash"])
     if "wheels" in package:
         hashes.extend([wheel["hash"] for wheel in package["wheels"]])
+    return hashes
+
+
+def _extras(
+    package: RegistryPackage | UrlPackage, requested_extras: list[str] | None = None
+) -> list[str]:
     if requested_extras is None:
-        extras = list(package.get("optional-dependencies", {}).keys())
-    else:
-        extras = list(dict.fromkeys(requested_extras))
+        return list(package.get("optional-dependencies", {}).keys())
+    return list(dict.fromkeys(requested_extras))
+
+
+def registry_package_to_dict(
+    package: RegistryPackage, requested_extras: list[str] | None = None
+) -> dict[str, Any]:
+    extras = _extras(package, requested_extras)
     return {
         **({} if not extras else {"extras": extras}),
-        "hashes": hashes,
+        "hashes": _hashes(package),
         "version": f"=={package['version']}",
     }
 
@@ -193,20 +202,21 @@ def git_package_to_dict(package: GitPackage) -> dict[str, Any]:
 def url_package_to_dict(
     package: UrlPackage, requested_extras: list[str] | None = None
 ) -> dict[str, Any]:
-    hashes = []
-    if "sdist" in package:
-        hashes.append(package["sdist"]["hash"])
-    if "wheels" in package:
-        hashes.extend([wheel["hash"] for wheel in package["wheels"]])
-    if requested_extras is None:
-        extras = list(package.get("optional-dependencies", {}).keys())
-    else:
-        extras = list(dict.fromkeys(requested_extras))
+    extras = _extras(package, requested_extras)
     return {
         **({} if not extras else {"extras": extras}),
         "file": package["source"]["url"],
-        "hashes": hashes,
+        "hashes": _hashes(package),
     }
+
+
+def _enqueue_dependencies(
+    package: RegistryPackage | UrlPackage, requested_extras: list[str], queue: deque[Dependency]
+) -> None:
+    queue.extend(package.get("dependencies", []))
+    for extra in requested_extras:
+        if extra in package.get("optional-dependencies", {}):
+            queue.extend(package["optional-dependencies"][extra])
 
 
 def editable_package_to_dict(package: EditablePackage) -> dict[str, Any]:
@@ -374,20 +384,14 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             pipfile_lock_data["default"][dep_name] = registry_package_to_dict(
                 registry_package, requested_extras
             )
-            queue.extend(registry_package.get("dependencies", []))
-            for extra in requested_extras:
-                if extra in registry_package.get("optional-dependencies", {}):
-                    queue.extend(registry_package["optional-dependencies"][extra])
+            _enqueue_dependencies(registry_package, requested_extras, queue)
         elif dep_name in url_packages:
             url_package = url_packages[dep_name]
             requested_extras = dep.get("extras", [])
             pipfile_lock_data["default"][dep_name] = url_package_to_dict(
                 url_package, requested_extras
             )
-            queue.extend(url_package.get("dependencies", []))
-            for extra in requested_extras:
-                if extra in url_package.get("optional-dependencies", {}):
-                    queue.extend(url_package["optional-dependencies"][extra])
+            _enqueue_dependencies(url_package, requested_extras, queue)
         elif dep_name in editable_packages:
             editable_package = editable_packages[dep_name]
             pipfile_lock_data["default"][dep_name] = editable_package_to_dict(editable_package)
@@ -412,20 +416,14 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             pipfile_lock_data["develop"][dep_name] = registry_package_to_dict(
                 registry_package, requested_extras
             )
-            queue.extend(registry_package.get("dependencies", []))
-            for extra in requested_extras:
-                if extra in registry_package.get("optional-dependencies", {}):
-                    queue.extend(registry_package["optional-dependencies"][extra])
+            _enqueue_dependencies(registry_package, requested_extras, queue)
         elif dep_name in url_packages:
             url_package = url_packages[dep_name]
             requested_extras = dep.get("extras", [])
             pipfile_lock_data["develop"][dep_name] = url_package_to_dict(
                 url_package, requested_extras
             )
-            queue.extend(url_package.get("dependencies", []))
-            for extra in requested_extras:
-                if extra in url_package.get("optional-dependencies", {}):
-                    queue.extend(url_package["optional-dependencies"][extra])
+            _enqueue_dependencies(url_package, requested_extras, queue)
         elif dep_name in editable_packages:
             editable_package = editable_packages[dep_name]
             pipfile_lock_data["develop"][dep_name] = editable_package_to_dict(editable_package)

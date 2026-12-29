@@ -12,6 +12,7 @@ from typing import cast
 from uv_to_pipfile.uv_to_pipfile import load_toml
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Generator
 
     from tests._types_test import PipfileLock
@@ -59,3 +60,14 @@ def extract_deps(pyproject: str) -> PipfileLock:
 def load_lock(path: str) -> PipfileLock:
     with open(path, encoding="utf-8") as f:
         return cast("PipfileLock", json.load(f))
+
+
+def _generate_lock(tmp: str, pyproject: str, main: Callable[..., int]) -> PipfileLock:
+    with open(os.path.join(tmp, "pyproject.toml"), "w") as f:
+        f.write(pyproject)
+    with open(os.path.join(tmp, ".python-version"), "w") as f:
+        f.write(f"{PYTHON}\n")
+    with work_in_directory(tmp):
+        run("uv", "lock", f"--python={PYTHON}")
+        main(["--uv-lock", "uv.lock"])
+        return load_lock("Pipfile.lock")

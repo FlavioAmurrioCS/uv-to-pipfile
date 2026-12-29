@@ -153,6 +153,13 @@ def get_index_url(cwd: str) -> str | None:
     return None
 
 
+def _split_extras(name: str) -> tuple[str, str]:
+    if "[" not in name:
+        return name, ""
+    name, extras = name.split("[", maxsplit=1)
+    return name, extras.strip().rstrip("]")
+
+
 def parse_requirements(requirements_txt: str, cwd: str) -> tuple[dict[str, PipenvPackage], str]:
     with open(requirements_txt) as f:
         return parse_requirements_lines(f, cwd)
@@ -208,9 +215,7 @@ def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
             }
         elif "git+" in package:
             name, _, git_full = package.partition("@")
-            if "[" in name:
-                name, extras = name.split("[", maxsplit=1)
-                extras = extras.strip().rstrip("]")
+            name, extras = _split_extras(name)
             url, _, ref = git_full.partition("@")
             _vcs, _, git = url.partition("+")
             pkg = {
@@ -219,22 +224,15 @@ def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
             }
         elif "@" in package:
             name, _, url = package.partition("@")
-            name = name.strip()
+            name, extras = _split_extras(name.strip())
             url = url.strip()
-            extras = ""
-            if "[" in name:
-                name, extras = name.split("[", maxsplit=1)
-                extras = extras.strip().rstrip("]")
             pkg = {
                 "file": url,
                 "hashes": hashes,
             }
         else:
             name, _, version = package.partition("==")
-            extras = ""
-            if "[" in name:
-                name, extras = name.split("[", maxsplit=1)
-                extras = extras.strip().rstrip("]")
+            name, extras = _split_extras(name)
             pkg = {
                 "hashes": hashes,
                 "version": f"=={version}",

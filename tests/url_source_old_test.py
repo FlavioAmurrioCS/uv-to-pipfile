@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import os
 import tempfile
 from typing import TYPE_CHECKING
 
-from tests.utils_test import PYTHON
-from tests.utils_test import load_lock
-from tests.utils_test import run
-from tests.utils_test import work_in_directory
+from tests.utils_test import _generate_lock
 from uv_to_pipfile.uv_to_pipfile import main
 from uv_to_pipfile.uv_to_pipfile import registry_package_to_dict
 from uv_to_pipfile.uv_to_pipfile import url_package_to_dict
@@ -56,20 +52,9 @@ build-backend = "hatchling.build"
 """
 
 
-def _generate_lock(tmp: str, pyproject: str) -> PipfileLock:
-    with open(os.path.join(tmp, "pyproject.toml"), "w") as f:
-        f.write(pyproject)
-    with open(os.path.join(tmp, ".python-version"), "w") as f:
-        f.write(f"{PYTHON}\n")
-    with work_in_directory(tmp):
-        run("uv", "lock", f"--python={PYTHON}")
-        main(["--uv-lock", "uv.lock"])
-        return load_lock("Pipfile.lock")
-
-
 def test_url_sourced_package_in_old_implementation() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        generated = _generate_lock(tmp, PYPROJECT)
+        generated = _generate_lock(tmp, PYPROJECT, main)
 
         default = generated["default"]
         assert "pytest" in default, f"Expected 'pytest' entry, got keys: {sorted(default)}"
@@ -85,7 +70,7 @@ def test_url_sourced_package_in_old_implementation() -> None:
 
 def test_url_sourced_package_with_extras() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        generated = _generate_lock(tmp, PYPROJECT_EXTRAS)
+        generated = _generate_lock(tmp, PYPROJECT_EXTRAS, main)
 
         default = generated["default"]
         pytest_entry = default["pytest"]
@@ -163,7 +148,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 """
     with tempfile.TemporaryDirectory() as tmp:
-        generated = _generate_lock(tmp, pyproject)
+        generated = _generate_lock(tmp, pyproject, main)
         entry = generated["default"]["boto3-stubs"]
         assert entry.get("extras") == ["ec2"], f"Expected extras ['ec2'], got: {entry!r}"
         assert "mypy-boto3-ec2" in generated["default"]
