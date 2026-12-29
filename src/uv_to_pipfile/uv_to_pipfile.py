@@ -115,6 +115,7 @@ if TYPE_CHECKING:
             "version": str,
             "source": UrlSource,
             "dependencies": NotRequired[list[Dependency]],
+            "sdist": NotRequired[Sdist],
             "wheels": NotRequired[list[Sdist]],
             "optional-dependencies": NotRequired[dict[str, list[Dependency]]],
         },
@@ -162,13 +163,18 @@ def is_url_package(package: Package) -> TypeGuard[UrlPackage]:
 ###############################################################################
 
 
-def registry_package_to_dict(package: RegistryPackage) -> dict[str, Any]:
+def registry_package_to_dict(
+    package: RegistryPackage, requested_extras: list[str] | None = None
+) -> dict[str, Any]:
     hashes = []
     if "sdist" in package:
         hashes.append(package["sdist"]["hash"])
     if "wheels" in package:
         hashes.extend([wheel["hash"] for wheel in package["wheels"]])
-    extras = list(package.get("optional-dependencies", {}).keys())
+    if requested_extras is None:
+        extras = list(package.get("optional-dependencies", {}).keys())
+    else:
+        extras = list(dict.fromkeys(requested_extras))
     return {
         **({} if not extras else {"extras": extras}),
         "hashes": hashes,
@@ -184,11 +190,18 @@ def git_package_to_dict(package: GitPackage) -> dict[str, Any]:
     }
 
 
-def url_package_to_dict(package: UrlPackage) -> dict[str, Any]:
+def url_package_to_dict(
+    package: UrlPackage, requested_extras: list[str] | None = None
+) -> dict[str, Any]:
     hashes = []
+    if "sdist" in package:
+        hashes.append(package["sdist"]["hash"])
     if "wheels" in package:
         hashes.extend([wheel["hash"] for wheel in package["wheels"]])
-    extras = list(package.get("optional-dependencies", {}).keys())
+    if requested_extras is None:
+        extras = list(package.get("optional-dependencies", {}).keys())
+    else:
+        extras = list(dict.fromkeys(requested_extras))
     return {
         **({} if not extras else {"extras": extras}),
         "file": package["source"]["url"],
@@ -357,16 +370,24 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             queue.extend(git_package.get("dependencies", []))
         elif dep_name in registry_packages:
             registry_package = registry_packages[dep_name]
-            pipfile_lock_data["default"][dep_name] = registry_package_to_dict(registry_package)
+            requested_extras = dep.get("extras", [])
+            pipfile_lock_data["default"][dep_name] = registry_package_to_dict(
+                registry_package, requested_extras
+            )
             queue.extend(registry_package.get("dependencies", []))
-            for pkg in registry_package.get("optional-dependencies", {}).values():
-                queue.extend(pkg)
+            for extra in requested_extras:
+                if extra in registry_package.get("optional-dependencies", {}):
+                    queue.extend(registry_package["optional-dependencies"][extra])
         elif dep_name in url_packages:
             url_package = url_packages[dep_name]
-            pipfile_lock_data["default"][dep_name] = url_package_to_dict(url_package)
+            requested_extras = dep.get("extras", [])
+            pipfile_lock_data["default"][dep_name] = url_package_to_dict(
+                url_package, requested_extras
+            )
             queue.extend(url_package.get("dependencies", []))
-            for pkg in url_package.get("optional-dependencies", {}).values():
-                queue.extend(pkg)
+            for extra in requested_extras:
+                if extra in url_package.get("optional-dependencies", {}):
+                    queue.extend(url_package["optional-dependencies"][extra])
         elif dep_name in editable_packages:
             editable_package = editable_packages[dep_name]
             pipfile_lock_data["default"][dep_name] = editable_package_to_dict(editable_package)
@@ -387,16 +408,24 @@ def main(args: list[str] | None = None) -> int:  # noqa: C901, PLR0912, PLR0915
             queue.extend(git_package.get("dependencies", []))
         elif dep_name in registry_packages:
             registry_package = registry_packages[dep_name]
-            pipfile_lock_data["develop"][dep_name] = registry_package_to_dict(registry_package)
+            requested_extras = dep.get("extras", [])
+            pipfile_lock_data["develop"][dep_name] = registry_package_to_dict(
+                registry_package, requested_extras
+            )
             queue.extend(registry_package.get("dependencies", []))
-            for pkg in registry_package.get("optional-dependencies", {}).values():
-                queue.extend(pkg)
+            for extra in requested_extras:
+                if extra in registry_package.get("optional-dependencies", {}):
+                    queue.extend(registry_package["optional-dependencies"][extra])
         elif dep_name in url_packages:
             url_package = url_packages[dep_name]
-            pipfile_lock_data["develop"][dep_name] = url_package_to_dict(url_package)
+            requested_extras = dep.get("extras", [])
+            pipfile_lock_data["develop"][dep_name] = url_package_to_dict(
+                url_package, requested_extras
+            )
             queue.extend(url_package.get("dependencies", []))
-            for pkg in url_package.get("optional-dependencies", {}).values():
-                queue.extend(pkg)
+            for extra in requested_extras:
+                if extra in url_package.get("optional-dependencies", {}):
+                    queue.extend(url_package["optional-dependencies"][extra])
         elif dep_name in editable_packages:
             editable_package = editable_packages[dep_name]
             pipfile_lock_data["develop"][dep_name] = editable_package_to_dict(editable_package)

@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: URL-sourced packages now include `sdist` hashes and use only the requested extras in `Pipfile.lock`. Previously they used all `optional-dependencies` groups and dropped `sdist` hashes.
+time: 2026-12-29T00:00:00.000000Z
