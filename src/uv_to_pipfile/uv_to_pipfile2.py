@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+import tomllib
 from importlib.metadata import version
 from typing import TYPE_CHECKING
 from typing import NamedTuple
@@ -208,7 +209,8 @@ def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
         elif "git+" in package:
             name, _, git_full = package.partition("@")
             if "[" in name:
-                name, extras = line.strip("]").split("[", maxsplit=1)
+                name, extras = name.split("[", maxsplit=1)
+                extras = extras.strip().rstrip("]")
             url, _, ref = git_full.partition("@")
             _vcs, _, git = url.partition("+")
             pkg = {
@@ -222,7 +224,7 @@ def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
             extras = ""
             if "[" in name:
                 name, extras = name.split("[", maxsplit=1)
-                extras = extras.rstrip("]")
+                extras = extras.strip().rstrip("]")
             pkg = {
                 "file": url,
                 "hashes": hashes,
@@ -231,7 +233,8 @@ def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
             name, _, version = package.partition("==")
             extras = ""
             if "[" in name:
-                name, extras = line.strip("]").split("[", maxsplit=1)
+                name, extras = name.split("[", maxsplit=1)
+                extras = extras.strip().rstrip("]")
             pkg = {
                 "hashes": hashes,
                 "version": f"=={version}",
@@ -243,6 +246,50 @@ def parse_requirements_lines(  # noqa: C901, PLR0912, PLR0915
             pkg["extras"] = extras.split(",")
         ret[name] = pkg
     return ret, _index
+
+
+def extras_from_lock(uv_lock: str) -> dict[str, list[str]]:
+    """Return extras per package name from uv.lock's optional-dependencies.
+
+    `uv export` strips extras (e.g. `requests[security]` becomes
+    `requests==...`), so the exported requirements alone cannot recover
+    them. The lock still records the requested extras under each
+    package's optional-dependencies.
+    """
+    if not os.path.exists(uv_lock):
+        return {}
+    with open(uv_lock, "rb") as f:
+        data = tomllib.load(f)
+    extras: dict[str, list[str]] = {}
+    for package in data.get("package", []):
+        name = package.get("name")
+        if not name:
+            continue
+        keys = list(package.get("optional-dependencies", {}).keys())
+        if not keys:
+            continue
+        existing = extras.setdefault(name, [])
+        for key in keys:
+            if key not in existing:
+                existing.append(key)
+    return extras
+
+
+def apply_lock_extras(
+    packages: dict[str, PipenvPackage], lock_extras: dict[str, list[str]]
+) -> None:
+    """Merge lock extras into already-parsed packages, preserving any parsed extras."""
+    by_lower = {name.lower(): name for name in lock_extras}
+    for name, package in packages.items():
+        extras = lock_extras.get(name) or lock_extras.get(by_lower.get(name.lower(), ""))
+        if not extras:
+            continue
+        existing = list(package.get("extras", []))
+        for key in extras:
+            if key not in existing:
+                existing.append(key)
+        if existing:
+            package["extras"] = existing
 
 
 def uv_approach(
@@ -283,6 +330,9 @@ def uv_approach(
             for k, v in parse_requirements(requirements_txt, cwd)[0].items()
             if k not in default_packages
         }
+        lock_extras = extras_from_lock(args.uv_lock)
+        apply_lock_extras(default_packages, lock_extras)
+        apply_lock_extras(dev_packages, lock_extras)
     return default_packages, dev_packages, index_url
 
 

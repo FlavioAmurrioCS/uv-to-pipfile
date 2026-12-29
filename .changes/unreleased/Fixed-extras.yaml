@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: Normal and URL-sourced packages requested with extras now keep `extras` in `Pipfile.lock`. The `==` and `git+` parsers misparsed extras, and extras lost in `uv export` are recovered from `uv.lock` optional-dependencies.
+time: 2026-12-29T00:00:00.000000Z

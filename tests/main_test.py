@@ -69,6 +69,33 @@ def test_requirements() -> None:
     }
 
 
+def test_requirements_with_extras() -> None:
+    lines = [
+        "requests[security]==2.32.0 \\\n",
+        "    --hash=sha256:aa \\\n",
+        "    --hash=sha256:bb\n",
+        "pytest[dev] @ https://example.com/pytest-8.3.3-py3-none-any.whl \\\n",
+        "    --hash=sha256:cc\n",
+        "foo[bar,baz] @ git+https://github.com/example/foo@abc123\n",
+    ]
+    packages, _index = parse_requirements_lines(lines)
+    assert packages["requests"] == {
+        "hashes": ["sha256:aa", "sha256:bb"],
+        "version": "==2.32.0",
+        "extras": ["security"],
+    }
+    assert packages["pytest"] == {
+        "file": "https://example.com/pytest-8.3.3-py3-none-any.whl",
+        "hashes": ["sha256:cc"],
+        "extras": ["dev"],
+    }
+    assert packages["foo"] == {
+        "git": "https://github.com/example/foo",
+        "ref": "abc123",
+        "extras": ["bar", "baz"],
+    }
+
+
 def test_writes_the_files(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
     run("uv", "lock", f"--python={PYTHON}", cwd=str(tmp_path))
