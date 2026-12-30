@@ -1,4 +1,0 @@
----
-kind: Added
-body: The `--platform` option chooses the versions for `linux`, `darwin` or `win32` when `uv.lock` has different ones. The result is then the same on every computer.
-time: 2026-12-30T17:30:00.000000Z
