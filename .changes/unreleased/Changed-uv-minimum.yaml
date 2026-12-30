@@ -1,4 +1,0 @@
----
-kind: Changed
-body: The command needs uv 0.11.20 or newer. It runs the first `uv` on `PATH`, so update that one if it's older.
-time: 2026-12-30T16:00:00.000000Z

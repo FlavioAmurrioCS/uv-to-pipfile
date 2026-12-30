@@ -1,4 +1,0 @@
----
-kind: Fixed
-body: Git packages have the right name, `ref` and `subdirectory` in `Pipfile.lock`, and Git URLs over SSH are no longer cut short.
-time: 2026-12-30T10:00:00.000000Z

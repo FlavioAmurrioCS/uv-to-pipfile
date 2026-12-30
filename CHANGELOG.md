@@ -1,5 +1,20 @@
 # uv-to-pipfile Change Log
 
+## v0.2.0 - 2026-12-30
+
+### Changed
+
+- The command needs uv 0.11.20 or newer. It runs the first `uv` on `PATH`, so update that one if it's older.
+- The `uv_to_pipfile.uv_to_pipfile` module is gone. It was the first version of the converter, and the command didn't use it.
+
+### Fixed
+
+- Git packages have the right name, `ref` and `subdirectory` in `Pipfile.lock`, and Git URLs over SSH are no longer cut short.
+- When `uv.lock` has several versions of a package, `Pipfile.lock` gets the one for the chosen Python version instead of the last one.
+- Packages keep the `extras` they were requested with. Each section of `Pipfile.lock` only lists the ones it asked for.
+- The index in uv's settings is used by default, as the README says. The user name and password are left out, unless `Pipfile.lock` already has them.
+- Local folders and wheels that aren't editable have their real name and path in `Pipfile.lock`.
+
 ## v0.1.1 - 2026-12-26
 
 ### Fixed

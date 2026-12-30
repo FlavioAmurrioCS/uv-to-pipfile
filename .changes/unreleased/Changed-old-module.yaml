@@ -1,4 +1,0 @@
----
-kind: Changed
-body: The `uv_to_pipfile.uv_to_pipfile` module is gone. It was the first version of the converter, and the command didn't use it.
-time: 2026-12-30T16:30:00.000000Z
