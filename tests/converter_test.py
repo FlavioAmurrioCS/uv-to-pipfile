@@ -83,6 +83,30 @@ dev = ["client[socks]", "tool[fast]"]
     assert lock["develop"]["tool"].get("extras") == ["fast"]
 
 
+@pytest.mark.parametrize(
+    "dependencies", ["shared; sys_platform == 'win32'", "tool"], ids=["direct", "indirect"]
+)
+def test_dev_package_that_default_needs_on_another_platform(
+    dependencies: str, tmp_path: Path, index: Index
+) -> None:
+    """Pipenv would skip the package on the other platforms if only `default` had it."""
+    index.wheel("shared", "1.0")
+    index.wheel("tool", "1.0", requires=["shared; sys_platform == 'win32'"])
+    index.wheel("both", "1.0")
+    lock = convert(
+        tmp_path / "project",
+        index,
+        f"""
+dependencies = ["{dependencies}", "both"]
+[dependency-groups]
+dev = ["shared", "both"]
+""",
+    )
+    assert lock["default"]["shared"].get("markers") == "sys_platform == 'win32'"
+    assert lock["develop"].keys() == {"shared"}
+    assert "markers" not in lock["develop"]["shared"]
+
+
 def test_extras_that_another_package_asks_for(tmp_path: Path, index: Index) -> None:
     index.wheel("server", "1.0", requires=["loop; extra == 'fast'"], extras=["fast"])
     index.wheel("loop", "1.0")

@@ -87,7 +87,7 @@ python_version = "3.12"
 `pipenv sync --dev` installs the same packages as a `Pipfile.lock` that Pipenv
 locks on the same day, but the two files don't match line by line:
 
-- `develop` leaves out the packages that `default` has.
+- `develop` leaves out the packages that `default` has with the same markers.
 - Extras and groups all go in `develop`, including your own Pipenv categories.
 - Packages that only other platforms need are listed too, and Pipenv skips them.
 - Some markers, hashes and `index` keys are missing.
