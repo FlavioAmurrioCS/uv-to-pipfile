@@ -35,6 +35,7 @@ dev = [
   { include-group = "lint" },
 ]
 test = [
+  "packaging",
   "pipenv",
   "pytest",
   "pytest-cov",
@@ -67,7 +68,7 @@ testpaths = ["tests"]
 # strict: strict_config, strict_markers, strict_parametrization_ids, strict_xfail
 strict = true
 # --cov takes a file name that comes right after it as its value, so it goes first.
-addopts = ["--cov", "-ra"]
+addopts = ["--cov", "-ra", "--ignore=tests/vendor"]
 ################################################################################
 # endregion: pytest
 ################################################################################
@@ -81,7 +82,7 @@ branch = true
 parallel = true
 # Measure the console scripts the tests run in a subprocess.
 patch = ["subprocess"]
-omit = []
+omit = ["*/tests/vendor/pipenv/*"]
 
 [tool.coverage.paths]
 uv_to_pipfile = ["src/uv_to_pipfile", "*/src/uv_to_pipfile"]
@@ -106,6 +107,7 @@ force-single-line = true
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["tests/vendor/pipenv"]
 
 [tool.ruff.lint]
 select = [
@@ -144,10 +146,15 @@ docstring-code-line-length = 100
 preset = "strict"
 # The tests import from each other.
 search-path = ["src", "."]
+# Copied from Pipenv. The default excludes still apply.
+project-excludes = ["tests/vendor/pipenv"]
 
 [tool.pyrefly.errors]
 # typing.override needs Python 3.12.
 missing-override-decorator = false
+
+[tool.ty.src]
+exclude = ["tests/vendor/pipenv"]
 
 [tool.ty.rules]
 # https://docs.astral.sh/ty/reference/configuration/
