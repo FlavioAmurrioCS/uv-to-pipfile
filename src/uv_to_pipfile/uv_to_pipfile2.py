@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 import json
 import logging
 import os
@@ -28,7 +29,6 @@ from packaging.utils import parse_wheel_filename
 if TYPE_CHECKING:
     from argparse import ArgumentParser
     from argparse import Namespace
-    from collections.abc import Generator
     from collections.abc import Iterable
     from typing import Literal
     from typing import NotRequired
@@ -156,43 +156,77 @@ class Args(NamedTuple):
         return cls._namespace_to_self(known_args), rest
 
 
-@contextlib.contextmanager
-def chdir(path: str) -> Generator[None]:
-    original = os.getcwd()
-    try:
-        os.chdir(path)
-        yield
-    finally:
-        os.chdir(original)
+class _Pipfile(NamedTuple):
+    """The parts of a Pipfile or a Pipfile.lock that say how to convert."""
+
+    python_version: str | None
+    index_urls: list[str]
+
+
+def _read_settings(cwd: str) -> Iterable[_Pipfile]:
+    """Read the Pipfile, then the Pipfile.lock.
+
+    People edit the Pipfile, and the command writes the other one. So the Pipfile goes first.
+    """
+    tables: list[dict[str, object]] = []
+    path = os.path.join(cwd, "Pipfile")
+    if os.path.exists(path):
+        # Some editors on Windows start the file with a byte order mark.
+        with open(path, encoding="utf-8-sig") as f:
+            tables.append(tomllib.loads(f.read()))
+    path = os.path.join(cwd, "Pipfile.lock")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            meta = cast("PipfileLock", json.load(f))["_meta"]
+            tables.append({"requires": meta.get("requires", {}), "source": meta.get("sources", [])})
+    for table in tables:
+        requires = cast("dict[str, str]", table.get("requires", {}))
+        sources = cast("list[_PipfileLockSource]", table.get("source", []))
+        yield _Pipfile(requires.get("python_version"), [source["url"] for source in sources])
 
 
 def get_python_version(cwd: str) -> str | None:
-    with chdir(cwd):
-        if os.path.exists("Pipfile.lock"):
-            with open("Pipfile.lock") as f:
-                data = cast("PipfileLock", json.load(f))
-                return data["_meta"]["requires"]["python_version"]
-        if os.path.exists("Pipfile"):
-            with open("Pipfile") as f:
-                for line in f:
-                    if line.startswith("python_version"):
-                        _, _, version = line.partition("=")
-                        return version.strip().strip("\"'")
-        if os.path.exists(".python-version"):
-            with open(".python-version") as f:
-                return f.read().strip()
+    for settings in _read_settings(cwd):
+        if settings.python_version is not None:
+            return settings.python_version
+    path = os.path.join(cwd, ".python-version")
+    if os.path.exists(path):
+        with open(path) as f:
+            return f.read().strip()
     return None
 
 
 def get_index_url(cwd: str) -> str | None:
-    with chdir(cwd):
-        if os.path.exists("Pipfile.lock"):
-            with open("Pipfile.lock") as f:
-                data = cast("PipfileLock", json.load(f))
-                sources = data["_meta"]["sources"]
-                if sources:
-                    return sources[0]["url"]
+    for settings in _read_settings(cwd):
+        for url in settings.index_urls:
+            return _without_secrets(url)
     return None
+
+
+def _add_login(cwd: str, index_url: str) -> str:
+    """Use the login that the Pipfile or the Pipfile.lock has for this index.
+
+    Only logins with a variable, such as ${PASS}, are safe to write to a file.
+    """
+    urls = [url for settings in _read_settings(cwd) for url in settings.index_urls]
+    unsafe = [urlsplit(url).password or "" for url in urls if _without_secrets(url) != url]
+    if any(unsafe):
+        logger.warning(
+            "An index URL in the Pipfile or Pipfile.lock had a password. The new Pipfile.lock "
+            "doesn't have it. Remove it from the Pipfile too, and replace it if it was ever "
+            "committed."
+        )
+    if not all(unsafe):
+        logger.warning(
+            "An index URL in the Pipfile or Pipfile.lock had a user name without a password. The "
+            "new Pipfile.lock doesn't have it, because it could be a token. If a keyring needs "
+            "the user name, put it in a variable, such as https://${INDEX_USER}@host/simple."
+        )
+    for url in urls:
+        has_login = "@" in urlsplit(url).netloc
+        if has_login and _without_secrets(url) == url and _same_index(url, index_url):
+            return url
+    return index_url
 
 
 def parse_requirements(
@@ -206,6 +240,39 @@ def _without_credentials(url: str) -> str:
     """Drop the user and password, which uv keeps out of `uv.lock` too."""
     parts = urlsplit(url)
     return parts._replace(netloc=parts.netloc.rpartition("@")[-1]).geturl()
+
+
+def _without_secrets(url: str) -> str:
+    """Drop the user and password, unless the secret is a variable that Pipenv fills in."""
+    user, _, password = urlsplit(url).netloc.rpartition("@")[0].partition(":")
+    # Without a password, the user can be a token.
+    if re.fullmatch(r"\$\{\w+\}|\$\w+", password or user):
+        return url
+    return _without_credentials(url)
+
+
+def _same_index(url: str, other: str) -> bool:
+    return _without_credentials(url).rstrip("/") == _without_credentials(other).rstrip("/")
+
+
+def _warn_about_passwords(option: str | None, index_url: str) -> None:
+    """Name the settings that have a password for the index that is used."""
+    variables = ("PIP_INDEX_URL", "UV_INDEX_URL", "UV_DEFAULT_INDEX")
+    settings = {"--index-url": option or "", **{name: os.getenv(name, "") for name in variables}}
+    for name, value in settings.items():
+        # uv also takes `name=url`.
+        url = re.sub(r"^[\w.-]+=(?=\w+://)", "", value)
+        # Only a user isn't a secret, and some keyring setups need it.
+        if (
+            urlsplit(url).password is not None
+            and _without_secrets(url) != url
+            and _same_index(url, index_url)
+        ):
+            logger.warning(
+                "%s has a password. The command leaves it out of Pipfile.lock, but other tools "
+                "can write it to a file. Use ~/.netrc or a keyring instead.",
+                name,
+            )
 
 
 def _local_name(path: str, cwd: str) -> str:
@@ -399,6 +466,63 @@ def _add_extras(packages: dict[str, PipenvPackage], extras: dict[str, list[str]]
             pkg["extras"] = found
 
 
+def _update_pipfile(path: str, source: _PipfileLockSource, python_version: str) -> str:
+    """Create the Pipfile, or complete the one that is there, and return its text.
+
+    An existing Pipfile keeps its packages, scripts and comments.
+    """
+    old = None
+    text = f"[requires]\npython_version = {json.dumps(python_version)}\n"
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            old = f.read()
+        pattern = r"""^([ \t]*python_version[ \t]*=[ \t]*)(["'])[^"'\r\n]*\2"""
+        text = re.sub(pattern, rf"\g<1>\g<2>{python_version}\g<2>", old, flags=re.MULTILINE)
+    if "source" not in tomllib.loads(text):
+        # Pipenv would take one from the settings of each computer, which changes the hash.
+        lines = (f"{key} = {json.dumps(value)}\n" for key, value in source.items())
+        text = f"[[source]]\n{''.join(lines)}\n{text}"
+    if text != old:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    return text
+
+
+def _warn_about_names(sections: Iterable[Iterable[str]]) -> None:
+    names = sorted({name for section in sections for name in section})
+    renames = [
+        f"{name} to {canonicalize_name(name)}" for name in names if name != canonicalize_name(name)
+    ]
+    if renames:
+        logger.warning(
+            "Pipenv before 2026.4.0 takes Pipfile.lock for out of date because of names in the "
+            "Pipfile. `pipenv sync` still works. To fix the rest, rename %s.",
+            ", ".join(renames),
+        )
+
+
+def _pipfile_hash(text: str) -> str:
+    """Calculate the hash that Pipenv expects in the lock file.
+
+    Pipenv locks again when the hash is wrong, which replaces what is in the lock file.
+    """
+    pipfile = tomllib.loads(text)
+    data = {
+        "_meta": {"sources": pipfile.pop("source"), "requires": pipfile.pop("requires", {})},
+        "default": pipfile.pop("packages", {}),
+        "develop": pipfile.pop("dev-packages", {}),
+    }
+    # The other sections are the user's own categories, except for these.
+    ignored = ("default", "develop", "pipenv", "pipfile", "scripts")
+    data.update({k: v for k, v in pipfile.items() if k not in ignored})
+    _warn_about_names(packages for section, packages in data.items() if section != "_meta")
+    for section, packages in data.items():
+        if section != "_meta":
+            data[section] = {canonicalize_name(k): v for k, v in packages.items()}
+    content = json.dumps(data, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
 def uv_approach(
     python_version: str, args: Args, rest: list[str]
 ) -> tuple[dict[str, PipenvPackage], dict[str, PipenvPackage], str]:
@@ -422,22 +546,18 @@ def uv_approach(
         _result = subprocess.run((*cmd, "--no-dev"), check=True, cwd=cwd, text=True)  # noqa: S603
         default_packages, index = parse_requirements(requirements_txt, cwd, python_version)
 
-        # Pipenv can fill in credentials such as ${USER}, so keep them for the same index.
-        locked_index = get_index_url(cwd)
-        if locked_index is not None and (
-            _without_credentials(locked_index).rstrip("/") == index.rstrip("/")
-        ):
-            index = locked_index
-
         index_url = (
-            args.index_url
+            _without_secrets(args.index_url or "")
             # uv names PyPI when nothing sets an index, so that doesn't override the others.
             or (index if index.rstrip("/") != PYPI else "")
-            or locked_index
-            or os.getenv("PIP_INDEX_URL")
-            or os.getenv("UV_INDEX_URL")
+            or get_index_url(cwd)
+            or _without_credentials(os.getenv("PIP_INDEX_URL") or os.getenv("UV_INDEX_URL") or "")
             or PYPI
         )
+        _warn_about_passwords(args.index_url, index_url)
+        file_index_url = _add_login(cwd, index_url)
+        if args.index_url is None:
+            index_url = file_index_url
 
         dev_flags = ("--all-extras", "--all-groups")
         _result = subprocess.run((*cmd, *dev_flags, *rest), check=True, cwd=cwd, text=True)  # noqa: S603
@@ -466,12 +586,15 @@ def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
 
     default_packages, dev_packages, index_url = uv_approach(python_version, args, rest)
 
+    source: _PipfileLockSource = {"name": "pypi", "url": index_url, "verify_ssl": True}
+    pipfile = _update_pipfile(os.path.join(cwd, "Pipfile"), source, python_version)
+
     data: PipfileLock = {
         "_meta": {
-            "hash": {"sha256": "UVLOCK"},
+            "hash": {"sha256": _pipfile_hash(pipfile)},
             "pipfile-spec": 6,
             "requires": {"python_version": python_version},
-            "sources": [{"name": "pypi", "url": index_url, "verify_ssl": True}],
+            "sources": [source],
         },
         "default": default_packages,
         "develop": dev_packages,
@@ -479,10 +602,6 @@ def main(argv: list[str] | tuple[str, ...] | None = None) -> int:
 
     with open(os.path.join(cwd, "Pipfile.lock"), "w") as f:
         json.dump(data, f, indent=2)
-
-    with open(os.path.join(cwd, "Pipfile"), "w") as f:
-        f.write("[requires]\n")
-        f.write(f'python_version = "{python_version}"\n')
 
     return 0
 

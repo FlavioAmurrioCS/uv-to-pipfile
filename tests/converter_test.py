@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 import pytest
+from pipenv.project import Project
 
 from tests.utils_test import PYTHON
 from tests.utils_test import run
@@ -14,8 +15,13 @@ from tests.vendor.pipenv.parity.sources import Index
 from tests.vendor.pipenv.parity.sources import digest
 from tests.vendor.pipenv.parity.sources import project
 from tests.vendor.pipenv.parity.sources import serve
+from uv_to_pipfile.uv_to_pipfile2 import _add_login
 from uv_to_pipfile.uv_to_pipfile2 import _marker_environments
+from uv_to_pipfile.uv_to_pipfile2 import _pipfile_hash
+from uv_to_pipfile.uv_to_pipfile2 import _warn_about_passwords
 from uv_to_pipfile.uv_to_pipfile2 import _warn_about_platforms
+from uv_to_pipfile.uv_to_pipfile2 import _without_secrets
+from uv_to_pipfile.uv_to_pipfile2 import get_index_url
 from uv_to_pipfile.uv_to_pipfile2 import get_python_version
 from uv_to_pipfile.uv_to_pipfile2 import main
 from uv_to_pipfile.uv_to_pipfile2 import parse_requirements_lines
@@ -267,7 +273,7 @@ def test_credentials_in_the_lock_file(locked: str, expected: str, tmp_path: Path
 def test_default_index_does_not_override_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("PIP_INDEX_URL", "https://mirror.example.com/simple")
+    monkeypatch.setenv("PIP_INDEX_URL", "https://bob:hunter2@mirror.example.com/simple")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "demo"\nversion = "1.0"\nrequires-python = ">=3.11"\n',
         encoding="utf-8",
@@ -276,25 +282,279 @@ def test_default_index_does_not_override_the_environment(
     assert main([f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]) == 0
     lock = cast("PipfileLock", json.loads((tmp_path / "Pipfile.lock").read_text(encoding="utf-8")))
     assert lock["_meta"]["sources"][0]["url"] == "https://mirror.example.com/simple"
+    assert "hunter2" not in (tmp_path / "Pipfile").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
     ("names", "expected"),
     [
-        (["Pipfile.lock", "Pipfile", ".python-version"], "3.11"),
-        (["Pipfile", ".python-version"], "3.12"),
+        (["Pipfile", "Pipfile.lock", ".python-version"], "3.12"),
+        (["Pipfile.lock", ".python-version"], "3.11"),
         ([".python-version"], "3.13"),
         ([], None),
     ],
-    ids=["lock", "pipfile", "python-version", "none"],
+    ids=["pipfile", "lock", "python-version", "none"],
 )
 def test_python_version_from_files(names: list[str], expected: str | None, tmp_path: Path) -> None:
     """Use the first of the files that is there, in the order that the README gives."""
     texts = {
         "Pipfile.lock": json.dumps({"_meta": {"requires": {"python_version": "3.11"}}}),
-        "Pipfile": '[requires]\npython_version = "3.12"\n',
+        "Pipfile": '[requires]\npython_version = "3.12"  # a comment\n',
         ".python-version": "3.13\n",
     }
     for name in names:
         (tmp_path / name).write_text(texts[name], encoding="utf-8")
     assert get_python_version(str(tmp_path)) == expected
+
+
+EDITABLE = """\
+# Our packages
+[[source]]
+name = "artifactory"
+url = "https://${USER}:${PASS}@example.com/simple"
+verify_ssl = false
+
+[packages]
+Demo_App = {path = ".", editable = true}
+
+[dev-packages]
+Demo_App = {path = ".", editable = true, extras = ["dev"]}
+
+[docs]
+Sphinx = "*"
+
+[scripts]
+test = "pytest"
+
+[requires]
+python_version = '3.0'  # Jenkins has this one
+"""
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (None, f'{{source}}[requires]\npython_version = "{PYTHON}"\n'),
+        (
+            '[requires]\npython_version = "3.0"\n',
+            f'{{source}}[requires]\npython_version = "{PYTHON}"\n',
+        ),
+        (
+            '[requires]\r\npython_full_version = "3.0.1"\r\n',
+            '{source}[requires]\r\npython_full_version = "3.0.1"\r\n',
+        ),
+        ("", "{source}"),
+        (EDITABLE, EDITABLE.replace("3.0", PYTHON)),
+    ],
+    ids=["missing", "python-only", "full-version", "empty", "editable"],
+)
+def test_pipfile(
+    before: str | None, after: str, tmp_path: Path, index: Index, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep what is in the Pipfile, and write the hash that Pipenv calculates for it."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    pipfile = folder / "Pipfile"
+    if before is not None:
+        pipfile.write_text(before, encoding="utf-8", newline="")
+    lock = convert(folder, index, "dependencies = []")
+    source = f'[[source]]\nname = "pypi"\nurl = "{index.url}"\nverify_ssl = true\n\n'
+    if "{source}" in after:
+        after = after.replace("{source}", source)
+    assert pipfile.read_bytes().decode() == after
+
+    monkeypatch.setenv("PIPENV_PIPFILE", str(pipfile))
+    # The index in the settings of a computer must not change the hash.
+    for setting in ("", "https://mirror.example.com/simple"):
+        monkeypatch.setenv("PIPENV_TEST_INDEX", setting)
+        assert Project().pipfile.calculate_hash() == lock["_meta"]["hash"]["sha256"]
+
+
+@pytest.mark.parametrize(
+    ("uv_url", "expected"),
+    [
+        ("https://me:secret@example.com/simple", "https://${USER}:${PASS}@example.com/simple"),
+        ("https://other.example.com/simple", "https://other.example.com/simple"),
+        (None, "https://${USER}:${PASS}@example.com/simple"),
+    ],
+    ids=["same-index", "another-index", "not-set"],
+)
+@pytest.mark.usefixtures("offline")
+def test_credentials_in_the_pipfile(uv_url: str | None, expected: str, tmp_path: Path) -> None:
+    """CI logs in with the URL in Pipfile.lock, so it has to survive deleting that file."""
+    text = '[project]\nname = "demo"\nversion = "1.0"\nrequires-python = ">=3.11"\n'
+    if uv_url is not None:
+        text += f'[[tool.uv.index]]\nurl = "{uv_url}"\ndefault = true\n'
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    (tmp_path / "Pipfile").write_text(EDITABLE, encoding="utf-8")
+    run("uv", "lock", "--quiet", f"--python={PYTHON}", cwd=str(tmp_path))
+    assert main([f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]) == 0
+    lock = cast("PipfileLock", json.loads((tmp_path / "Pipfile.lock").read_text(encoding="utf-8")))
+    assert lock["_meta"]["sources"][0]["url"] == expected
+
+
+def test_edited_pipfile_wins_over_the_lock_file(tmp_path: Path) -> None:
+    def index_and_python() -> tuple[str | None, str | None]:
+        return get_index_url(str(tmp_path)), get_python_version(str(tmp_path))
+
+    lock = {"requires": {"python_version": "3.11"}, "sources": [{"url": "https://old.example.com"}]}
+    (tmp_path / "Pipfile.lock").write_text(json.dumps({"_meta": lock}), encoding="utf-8")
+    pipfile = tmp_path / "Pipfile"
+    # A short Pipfile from an earlier version has no index.
+    pipfile.write_text('[requires]\npython_version = "3.12"\n', encoding="utf-8")
+    assert index_and_python() == ("https://old.example.com", "3.12")
+    pipfile.write_text('[[source]]\nurl = "https://new.example.com"\n', encoding="utf-8")
+    assert index_and_python() == ("https://new.example.com", "3.11")
+
+
+def test_pipfile_with_a_byte_order_mark(tmp_path: Path, index: Index) -> None:
+    folder = tmp_path / "project"
+    folder.mkdir()
+    text = f'[requires]\npython_version = "{PYTHON}"\n'
+    (folder / "Pipfile").write_text(text, encoding="utf-8-sig")
+    assert get_python_version(str(folder)) == PYTHON
+    convert(folder, index, "dependencies = []")
+
+
+def test_warns_about_names_for_older_pipenv(caplog: pytest.LogCaptureFixture) -> None:
+    _pipfile_hash('source = []\n[packages]\ndemo-app = "*"\n[docs]\nsphinx = "*"\n')
+    assert not caplog.records
+    _pipfile_hash('source = []\n[packages]\nDemo_App = "*"\n[docs]\nSphinx = "*"\n')
+    assert "rename Demo_App to demo-app, Sphinx to sphinx" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("login", "kept"),
+    [
+        ("${USER}:${PASS}@", True),
+        ("$USER:$PASS@", True),
+        ("bob:${PASS}@", True),
+        ("${TOKEN}@", True),
+        ("", True),
+        ("bob:hunter2@", False),
+        ("${USER}:hunter2@", False),
+        ("bob:hunter2${PASS}@", False),
+        ("hunter2@", False),
+        ("hunter2:@", False),
+    ],
+)
+def test_only_variables_are_kept_in_the_index_url(login: str, *, kept: bool) -> None:
+    url = f"https://{login}example.com/simple"
+    assert _without_secrets(url) == (url if kept else "https://example.com/simple")
+
+
+@pytest.mark.parametrize("source", ["Pipfile", "Pipfile.lock", "--index-url"])
+@pytest.mark.usefixtures("offline")
+def test_old_password_is_not_copied(
+    source: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Older lock files can have a password that came from PIP_INDEX_URL."""
+    url = "https://bob:hunter2@example.com/simple"
+    text = '[project]\nname = "demo"\nversion = "1.0"\nrequires-python = ">=3.11"\n'
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    args = [f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]
+    if source == "Pipfile":
+        (tmp_path / source).write_text(f'[[source]]\nurl = "{url}"\n', encoding="utf-8")
+    elif source == "Pipfile.lock":
+        meta = {"_meta": {"sources": [{"url": url}]}}
+        (tmp_path / source).write_text(json.dumps(meta), encoding="utf-8")
+    else:
+        args.append(f"--index-url={url}")
+    run("uv", "lock", "--quiet", f"--python={PYTHON}", cwd=str(tmp_path))
+    assert main(args) == 0
+    lock = (tmp_path / "Pipfile.lock").read_text(encoding="utf-8")
+    assert "https://example.com/simple" in lock
+    assert "hunter2" not in lock + caplog.text
+    # The command doesn't change a URL that is already in the Pipfile, so it warns.
+    assert ("hunter2" in (tmp_path / "Pipfile").read_text(encoding="utf-8")) == (
+        source == "Pipfile"
+    )
+    warning = "--index-url has a password" if source == "--index-url" else "had a password"
+    assert warning in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("setting", "warns"),
+    [
+        ("PIP_INDEX_URL=https://bob:hunter2@example.com/simple", True),
+        ("UV_INDEX_URL=https://bob:hunter2@example.com/simple/", True),
+        ("UV_DEFAULT_INDEX=https://bob:hunter2@example.com/simple", True),
+        ("UV_DEFAULT_INDEX=work=https://bob:hunter2@example.com/simple", True),
+        ("PIP_INDEX_URL=https://example.com/simple", False),
+        ("PIP_INDEX_URL=https://bob@example.com/simple", False),
+        ("PIP_INDEX_URL=https://bob:${PASS}@example.com/simple", False),
+    ],
+)
+@pytest.mark.usefixtures("offline")
+def test_warns_about_a_password_in_a_variable(
+    setting: str,
+    *,
+    warns: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A new project has no Pipfile.lock, so the URL comes from the variable."""
+    variable, _, value = setting.partition("=")
+    monkeypatch.setenv(variable, value)
+    text = '[project]\nname = "demo"\nversion = "1.0"\nrequires-python = ">=3.11"\n'
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    run("uv", "lock", "--quiet", f"--python={PYTHON}", cwd=str(tmp_path))
+    assert main([f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]) == 0
+    files = [(tmp_path / name).read_text(encoding="utf-8") for name in ("Pipfile", "Pipfile.lock")]
+    assert all("https://example.com/simple" in file for file in files)
+    assert "hunter2" not in "".join([*files, caplog.text])
+    assert caplog.text.count(f"{variable} has a password") == int(warns)
+
+
+def test_no_warning_about_an_index_that_is_not_used(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("PIP_INDEX_URL", "https://bob:hunter2@example.com/simple")
+    _warn_about_passwords(None, "https://other.example.com/simple")
+    assert "PIP_INDEX_URL" not in caplog.text
+
+
+LOGIN = "https://${USER}:${PASS}@example.com/simple"
+
+
+@pytest.mark.parametrize(
+    ("pipfile", "locked", "expected"),
+    [
+        (["https://pypi.org/simple", LOGIN], "https://pypi.org/simple", LOGIN),
+        (["https://pypi.org/simple", LOGIN], LOGIN, LOGIN),
+        (["https://example.com/simple"], LOGIN, LOGIN),
+        ([LOGIN], "https://example.com/simple", LOGIN),
+        (["https://bob:hunter2@example.com/simple"], LOGIN, LOGIN),
+        ([LOGIN.replace("example", "other")], LOGIN.replace("example", "old"), None),
+    ],
+    ids=["second", "second-and-lock", "only-lock", "first", "password-first", "other-indexes"],
+)
+@pytest.mark.usefixtures("offline")
+def test_login_from_any_source(
+    pipfile: list[str], locked: str, expected: str | None, tmp_path: Path
+) -> None:
+    text = '[project]\nname = "demo"\nversion = "1.0"\nrequires-python = ">=3.11"\n'
+    text += '[[tool.uv.index]]\nurl = "https://example.com/simple"\ndefault = true\n'
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    sources = "".join(f'[[source]]\nname = "s{i}"\nurl = "{u}"\n' for i, u in enumerate(pipfile))
+    (tmp_path / "Pipfile").write_text(sources, encoding="utf-8")
+    meta = {"_meta": {"sources": [{"url": locked}]}}
+    (tmp_path / "Pipfile.lock").write_text(json.dumps(meta), encoding="utf-8")
+    run("uv", "lock", "--quiet", f"--python={PYTHON}", cwd=str(tmp_path))
+    assert main([f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]) == 0
+    lock = cast("PipfileLock", json.loads((tmp_path / "Pipfile.lock").read_text(encoding="utf-8")))
+    assert lock["_meta"]["sources"][0]["url"] == (expected or "https://example.com/simple")
+
+
+@pytest.mark.parametrize(("user", "kept"), [("oauth2accesstoken", False), ("${INDEX_USER}", True)])
+def test_user_name_without_a_password(
+    user: str, *, kept: bool, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    url = f"https://{user}@example.com/simple"
+    (tmp_path / "Pipfile").write_text(f'[[source]]\nurl = "{url}"\n', encoding="utf-8")
+    plain = "https://example.com/simple"
+    assert _add_login(str(tmp_path), plain) == (url if kept else plain)
+    assert ("could be a token" in caplog.text) != kept
+    assert "had a password" not in caplog.text
+    assert "oauth2accesstoken" not in caplog.text
