@@ -43,11 +43,19 @@ The command runs `uv export --locked` twice and converts the requirements:
   `default` go in `develop`. Options that `uv-to-pipfile` doesn't know go to
   this `uv export` run.
 
+`uv export` leaves out the extras in requests such as `requests[socks]`. The
+command reads those from `uv.lock`.
+
 `--locked` makes it fail when `uv.lock` is out of date, so run `uv lock` first.
 
 ## Limits
 
-- `Pipfile.lock` lists one package index.
+- `Pipfile.lock` lists one package index. If the URL comes from uv's settings, the
+  command removes the user name and password.
+- `Pipfile.lock` has one version of each package. When `uv.lock` has several, the
+  command keeps the one for the Python version in `--python`. If the versions are
+  for different platforms, it keeps the one for the platform it runs on and
+  shows a warning.
 - The hash in `_meta` is a placeholder, so Pipenv can't tell from it whether the
   lock file is current.
 

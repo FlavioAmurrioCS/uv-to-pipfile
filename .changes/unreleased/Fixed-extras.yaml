@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: Packages keep the `extras` they were requested with. Each section of `Pipfile.lock` only lists the ones it asked for.
+time: 2026-12-30T10:00:02.000000Z

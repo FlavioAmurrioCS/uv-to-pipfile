@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: When `uv.lock` has several versions of a package, `Pipfile.lock` gets the one for the chosen Python version instead of the last one.
+time: 2026-12-30T10:00:01.000000Z
