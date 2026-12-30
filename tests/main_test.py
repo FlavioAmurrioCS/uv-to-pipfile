@@ -58,7 +58,7 @@ def test_requirements() -> None:
     ]
     packages, index = parse_requirements_lines(lines)
     assert index == "https://example.com/simple"
-    assert {name.strip(): package for name, package in packages.items()} == {
+    assert packages == {
         "certifi": {
             "hashes": ["sha256:aa", "sha256:bb"],
             "version": "==2026.1.4",

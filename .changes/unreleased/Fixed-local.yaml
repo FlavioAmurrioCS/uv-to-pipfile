@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: Local folders and wheels that aren't editable have their real name and path in `Pipfile.lock`.
+time: 2026-12-30T10:00:04.000000Z
