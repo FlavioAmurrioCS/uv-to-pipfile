@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 import pytest
+from packaging.markers import default_environment
 from pipenv.project import Project
 
 from tests.utils_test import PYTHON
@@ -15,6 +16,7 @@ from tests.vendor.pipenv.parity.sources import Index
 from tests.vendor.pipenv.parity.sources import digest
 from tests.vendor.pipenv.parity.sources import project
 from tests.vendor.pipenv.parity.sources import serve
+from uv_to_pipfile.uv_to_pipfile2 import PLATFORMS
 from uv_to_pipfile.uv_to_pipfile2 import _add_login
 from uv_to_pipfile.uv_to_pipfile2 import _marker_environments
 from uv_to_pipfile.uv_to_pipfile2 import _pipfile_hash
@@ -217,6 +219,56 @@ def test_version_for_another_platform() -> None:
     assert packages["demo"].get("version") == "==1.0"
 
 
+@pytest.mark.parametrize("host", ["linux", "darwin", "win32"])
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [("linux", ["==1.0", "==4.0"]), ("darwin", ["==2.0", "==5.0"]), ("win32", ["==3.0", "==4.0"])],
+)
+def test_platform_gives_the_same_result_on_every_computer(
+    host: str,
+    target: str,
+    expected: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "packaging.markers.default_environment",
+        lambda: {**default_environment(), **PLATFORMS[host], "platform_machine": "riscv64"},
+    )
+    lines = [
+        "system==1.0 ; sys_platform == 'linux'\n",
+        "system==2.0 ; sys_platform == 'darwin'\n",
+        "system==3.0 ; sys_platform == 'win32'\n",
+        "processor==4.0 ; platform_machine == 'x86_64' or platform_machine == 'AMD64'\n",
+        "processor==5.0 ; platform_machine == 'arm64'\n",
+        "processor==6.0 ; platform_machine == 'riscv64'\n",
+    ]
+    packages, _ = parse_requirements_lines(lines, target=target)
+    assert [package.get("version") for package in packages.values()] == expected
+    assert not caplog.records
+
+
+def test_platform_option(tmp_path: Path, index: Index) -> None:
+    for number in ("1.0", "2.0", "3.0"):
+        index.wheel("forked", number)
+    text = """
+dependencies = [
+  "forked==1.0; sys_platform == 'linux'",
+  "forked==2.0; sys_platform == 'darwin'",
+  "forked==3.0; sys_platform == 'win32'",
+]
+"""
+    folder = tmp_path / "project"
+    convert(folder, index, text)
+    for name, expected in (("linux", "==1.0"), ("darwin", "==2.0"), ("win32", "==3.0")):
+        args = [f"--uv-lock={folder / 'uv.lock'}", f"--python={PYTHON}", f"--platform={name}"]
+        assert main(args) == 0
+        lock = cast(
+            "PipfileLock", json.loads((folder / "Pipfile.lock").read_text(encoding="utf-8"))
+        )
+        assert lock["default"]["forked"].get("version") == expected
+
+
 def test_warns_about_versions_for_different_platforms(caplog: pytest.LogCaptureFixture) -> None:
     _warn_about_platforms.cache_clear()
     lines = ["demo==1.0 ; sys_platform == 'win32'\n", "demo==2.0 ; sys_platform != 'win32'\n"]
@@ -224,6 +276,7 @@ def test_warns_about_versions_for_different_platforms(caplog: pytest.LogCaptureF
         parse_requirements_lines(lines)
     assert len(caplog.records) == 1
     assert "several versions of demo" in caplog.text
+    assert "--platform" in caplog.text
 
 
 @pytest.mark.parametrize("python", [None, "unknown"], ids=["none", "unknown"])
