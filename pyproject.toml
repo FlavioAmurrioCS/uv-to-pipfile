@@ -26,7 +26,7 @@ classifiers = [
   "Programming Language :: Python :: Implementation :: PyPy",
   "Typing :: Typed",
 ]
-dependencies = ["packaging>=22", "uv"]
+dependencies = ["packaging>=22", "uv>=0.11.20"]
 
 [dependency-groups]
 dev = [

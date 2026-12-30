@@ -7,6 +7,9 @@ still installs them with Pipenv.
 It needs Python 3.11 or newer. Version 0.0.7 is the last one that runs on
 Python 3.9 and 3.10.
 
+The command runs the first `uv` on `PATH`, which must be version 0.11.20 or
+newer.
+
 ## Use it with pre-commit
 
 Add this to your `.pre-commit-config.yaml`:
@@ -51,7 +54,8 @@ command reads those from `uv.lock`.
 ## Limits
 
 - `Pipfile.lock` lists one package index. If the URL comes from uv's settings, the
-  command removes the user name and password.
+  command removes the user name and password. It keeps the ones that
+  `Pipfile.lock` already has for the same index, such as `${USER}:${PASS}`.
 - `Pipfile.lock` has one version of each package. When `uv.lock` has several, the
   command keeps the one for the Python version in `--python`. If the versions are
   for different platforms, it keeps the one for the platform it runs on and

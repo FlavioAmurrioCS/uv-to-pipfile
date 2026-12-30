@@ -86,6 +86,16 @@ if TYPE_CHECKING:
         default: dict[str, PipenvPackage]
         develop: dict[str, PipenvPackage]
 
+    class _Named(TypedDict):
+        name: NotRequired[str]
+
+    class _Tool(TypedDict):
+        poetry: NotRequired[_Named]
+
+    class _PyProject(TypedDict):
+        project: NotRequired[_Named]
+        tool: NotRequired[_Tool]
+
     class _LockDependency(TypedDict):
         name: str
         version: NotRequired[str]
@@ -212,12 +222,12 @@ def _local_name(path: str, cwd: str) -> str:
         return parse_wheel_filename(name)[0]
     pyproject_path = os.path.join(full_path, "pyproject.toml")
     if os.path.exists(pyproject_path):
-        pattern = re.compile(r'name\s*=\s*["\']([^"\']+)["\']')
-        with open(pyproject_path, encoding="utf-8") as f:
-            for line in f:
-                match = pattern.search(line)
-                if match:
-                    return str(match.group(1))
+        with open(pyproject_path, "rb") as f:
+            pyproject = cast("_PyProject", tomllib.load(f))
+        # Poetry projects can have their name in their own table.
+        for table in (pyproject.get("project"), pyproject.get("tool", {}).get("poetry")):
+            if table is not None and "name" in table:
+                return table["name"]
     return name
 
 
@@ -418,11 +428,18 @@ def uv_approach(
         _result = subprocess.run((*cmd, "--no-dev"), check=True, cwd=cwd, text=True)  # noqa: S603
         default_packages, index = parse_requirements(requirements_txt, cwd, python_version)
 
+        # Pipenv can fill in credentials such as ${USER}, so keep them for the same index.
+        locked_index = get_index_url(cwd)
+        if locked_index is not None and (
+            _without_credentials(locked_index).rstrip("/") == index.rstrip("/")
+        ):
+            index = locked_index
+
         index_url = (
             args.index_url
             # uv names PyPI when nothing sets an index, so that doesn't override the others.
             or (index if index.rstrip("/") != PYPI else "")
-            or get_index_url(cwd)
+            or locked_index
             or os.getenv("PIP_INDEX_URL")
             or os.getenv("UV_INDEX_URL")
             or PYPI

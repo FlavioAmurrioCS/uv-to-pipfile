@@ -132,6 +132,24 @@ local-wheel = {{ path = "{wheel.name}" }}
 
 
 @pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('[[tool.uv.index]]\nname = "internal"\n[project]\nname = "lib"\n', "lib"),
+        ('[tool.poetry]\nname = "lib"\n', "lib"),
+        ("[tool.poetry]\npackages = []\n", "folder"),
+        ("[build-system]\nrequires = []\n", "folder"),
+    ],
+    ids=["index-first", "poetry", "poetry-without-name", "no-name"],
+)
+def test_name_of_a_local_folder(text: str, expected: str, tmp_path: Path) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+    for line in ("./folder\n", "-e ./folder\n"):
+        assert list(parse_requirements_lines([line], str(tmp_path))[0]) == [expected]
+
+
+@pytest.mark.parametrize(
     ("url", "expected"),
     [
         (
@@ -197,6 +215,32 @@ def test_index_without_credentials() -> None:
     packages, index = parse_requirements_lines(lines)
     assert index == "https://example.com:8080/simple"
     assert packages == {"demo": {"hashes": [], "version": "==1.0"}}
+
+
+@pytest.mark.usefixtures("offline")
+@pytest.mark.parametrize(
+    ("locked", "expected"),
+    [
+        (
+            "https://${USER}:${PASS}@example.com/simple/",
+            "https://${USER}:${PASS}@example.com/simple/",
+        ),
+        ("https://${USER}:${PASS}@old.example.com/simple", "https://example.com/simple"),
+    ],
+    ids=["same-index", "another-index"],
+)
+def test_credentials_in_the_lock_file(locked: str, expected: str, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "1.0"\nrequires-python = ">=3.11"\n'
+        '[[tool.uv.index]]\nurl = "https://me:secret@example.com/simple"\ndefault = true\n',
+        encoding="utf-8",
+    )
+    path = tmp_path / "Pipfile.lock"
+    path.write_text(json.dumps({"_meta": {"sources": [{"url": locked}]}}), encoding="utf-8")
+    run("uv", "lock", "--quiet", f"--python={PYTHON}", cwd=str(tmp_path))
+    assert main([f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]) == 0
+    lock = cast("PipfileLock", json.loads(path.read_text(encoding="utf-8")))
+    assert lock["_meta"]["sources"][0]["url"] == expected
 
 
 @pytest.mark.usefixtures("offline")
