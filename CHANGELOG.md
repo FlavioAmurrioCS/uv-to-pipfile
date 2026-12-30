@@ -1,5 +1,11 @@
 # uv-to-pipfile Change Log
 
+## v0.3.1 - 2026-12-30
+
+### Fixed
+
+- The `--no-editable` and `--no-editable-package` options apply to `default` too. Before, the project stayed editable there, and v0.3.0 also listed it as non-editable in `develop`.
+
 ## v0.3.0 - 2026-12-30
 
 ### Added
