@@ -16,6 +16,9 @@ template. `.copier-answers.yml` records the template version and the answers.
   itself. The console script doesn't use it.
 - `.pre-commit-hooks.yaml`: the hook that other repositories install.
 - `tests/`: pytest tests, named `*_test.py`.
+- `tests/vendor/pipenv/`: test cases copied from Pipenv, which
+  `tests/pipenv_parity_test.py` runs. Don't edit or format them.
+  `tests/vendor/README.md` says how to update them.
 - `.config/`: tool configuration. `mise/config.toml` pins every tool and
   defines the tasks, `mise/conf.d/python.toml` lists the Python versions, and
   `mise/mise.lock` locks them. The ryl, tombi and vale configs are in

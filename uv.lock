@@ -487,6 +487,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "packaging" },
     { name = "pipenv" },
     { name = "pre-commit" },
     { name = "pyrefly" },
@@ -500,11 +501,13 @@ lint = [
     { name = "ruff" },
 ]
 test = [
+    { name = "packaging" },
     { name = "pipenv" },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
 types = [
+    { name = "packaging" },
     { name = "pipenv" },
     { name = "pyrefly" },
     { name = "pytest" },
@@ -517,6 +520,7 @@ requires-dist = [{ name = "uv" }]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "packaging" },
     { name = "pipenv" },
     { name = "pre-commit", specifier = ">=4.5.0" },
     { name = "pyrefly", specifier = ">=1.5.3" },
@@ -530,11 +534,13 @@ lint = [
     { name = "ruff", specifier = ">=0.17.8" },
 ]
 test = [
+    { name = "packaging" },
     { name = "pipenv" },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
 types = [
+    { name = "packaging" },
     { name = "pipenv" },
     { name = "pyrefly", specifier = ">=1.5.3" },
     { name = "pytest" },
