@@ -34,6 +34,8 @@ def test_matches_pipenv(tmp_path: Path) -> None:
         run("uv", "lock", f"--python={sys.executable}")
         assert main([f"--python={PYTHON}"]) == 0
         generated = load_lock("Pipfile.lock")
+        # This fails when the hash is wrong. Then `pipenv install` would empty the lock file.
+        run("pipenv", "verify")
 
     # develop leaves out the packages that default has. pipenv lists them in both.
     develop = {k: v for k, v in original["develop"].items() if k not in original["default"]}

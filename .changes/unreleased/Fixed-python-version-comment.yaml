@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: A comment after `python_version` in the `Pipfile` no longer ends up in the Python version.
+time: 2026-12-30T18:32:00.000000Z

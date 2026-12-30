@@ -1,8 +1,8 @@
 # uv-to-pipfile
 
 A command and pre-commit hook that turns `uv.lock` into `Pipfile.lock`. Use
-[uv](https://github.com/astral-sh/uv) to resolve dependencies in a project that
-still installs them with Pipenv.
+[uv](https://github.com/astral-sh/uv) to lock and install on your computer, while
+CI and other tools keep using Pipenv.
 
 It needs Python 3.11 or newer. Version 0.0.7 is the last one that runs on
 Python 3.9 and 3.10.
@@ -28,14 +28,63 @@ uvx uv-to-pipfile                         # in the folder with uv.lock
 uvx uv-to-pipfile --uv-lock app/uv.lock   # in another folder
 ```
 
-It writes `Pipfile.lock`, `Pipfile` and `.python-version` next to `uv.lock`,
-and replaces the ones that are there. `Pipfile` lists only the Python version.
+It writes these files next to `uv.lock`:
+
+- `Pipfile.lock` and `.python-version` replace the ones that are there.
+- `Pipfile` is created if there isn't one. In an existing one, the command only
+  updates `python_version`, and adds the package index if none is set.
 
 | Option | Default |
 | --- | --- |
 | `--uv-lock` | `uv.lock` |
-| `--python` | The version in `Pipfile.lock`, `Pipfile` or `.python-version`, then 3.12 |
-| `--index-url` | The index in `uv.lock` or `Pipfile.lock`, then `PIP_INDEX_URL`, `UV_INDEX_URL` and PyPI |
+| `--python` | The version in `Pipfile`, `Pipfile.lock` or `.python-version`, then 3.12 |
+| `--index-url` | The index in uv's settings, `Pipfile` or `Pipfile.lock`, then `PIP_INDEX_URL`, `UV_INDEX_URL` and PyPI |
+
+## Use uv while CI uses Pipenv
+
+1. Move the packages from your `Pipfile` to `pyproject.toml`. `packages` go in
+   `dependencies`, and `dev-packages` go in dependency groups or optional
+   dependencies.
+
+2. Create both lock files, and commit them with the `Pipfile`:
+
+   ```sh
+   uv lock
+   uvx uv-to-pipfile
+   ```
+
+3. Install from `Pipfile.lock` in CI:
+
+   ```sh
+   pipenv sync --dev
+   ```
+
+The `Pipfile` can be a short one with only the Python version. It can also list
+the project itself:
+
+```toml
+[packages]
+app = { path = ".", editable = true }
+
+[dev-packages]
+app = { path = ".", editable = true, extras = ["dev"] }
+
+[requires]
+python_version = "3.12"
+```
+
+`pipenv sync --dev` installs the same packages as a `Pipfile.lock` that Pipenv
+locks on the same day, but the two files don't match line by line:
+
+- `develop` leaves out the packages that `default` has.
+- Extras and groups all go in `develop`, including your own Pipenv categories.
+- Packages that only other platforms need are listed too, and Pipenv skips them.
+- Some markers, hashes and `index` keys are missing.
+- If your project has a build system, it's in `default` as an editable package.
+
+Change packages with uv and run the command again, or use the pre-commit hook.
+`pipenv lock` and `pipenv update` would replace the lock file with one made from
+the `Pipfile`.
 
 ## How it works
 
@@ -53,15 +102,24 @@ command reads those from `uv.lock`.
 
 ## Limits
 
-- `Pipfile.lock` lists one package index. If the URL comes from uv's settings, the
-  command removes the user name and password. It keeps the ones that
-  `Pipfile.lock` already has for the same index, such as `${USER}:${PASS}`.
+- `Pipfile.lock` lists one package index. The command never writes a password or
+  a token from the index URL to `Pipfile.lock`. Pipenv can log in with
+  `~/.netrc`, or with variables in the URL. The command keeps those if any source
+  in the `Pipfile` or `Pipfile.lock` has them for the same index, such as
+  `https://${USER}:${PASS}@host/simple`.
+- The command also removes a user name without a password, because it could be a
+  token. If a keyring needs the user name, put it in a variable, such as
+  `https://${INDEX_USER}@host/simple`.
 - `Pipfile.lock` has one version of each package. When `uv.lock` has several, the
   command keeps the one for the Python version in `--python`. If the versions are
   for different platforms, it keeps the one for the platform it runs on and
   shows a warning.
-- The hash in `_meta` is a placeholder, so Pipenv can't tell from it whether the
-  lock file is current.
+- The hash in `_meta` is the one for the `Pipfile`. `pipenv verify` can't tell
+  whether `Pipfile.lock` is older than `uv.lock`.
+- Pipenv before 2026.4.0 needs normalized names in the `Pipfile`, such as
+  `demo-app` and not `Demo_App`. With other names, `pipenv sync` works, but
+  `pipenv verify` and `pipenv install --deploy` fail, and `pipenv install`
+  replaces the lock file. The command shows a warning.
 
 ## Contributing
 

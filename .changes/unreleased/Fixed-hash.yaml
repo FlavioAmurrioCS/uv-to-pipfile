@@ -1,0 +1,4 @@
+---
+kind: Fixed
+body: The lock file has the hash that Pipenv expects. Before, `pipenv install` emptied the lock file and `pipenv install --deploy` failed. Pipenv before 2026.4.0 also needs normalized names in the `Pipfile`, and the command warns about other names.
+time: 2026-12-30T18:30:00.000000Z
