@@ -13,8 +13,10 @@ from tests.utils_test import run
 from tests.vendor.pipenv.parity.sources import Index
 from tests.vendor.pipenv.parity.sources import digest
 from tests.vendor.pipenv.parity.sources import project
+from tests.vendor.pipenv.parity.sources import serve
 from uv_to_pipfile.uv_to_pipfile2 import _marker_environments
 from uv_to_pipfile.uv_to_pipfile2 import _warn_about_platforms
+from uv_to_pipfile.uv_to_pipfile2 import get_python_version
 from uv_to_pipfile.uv_to_pipfile2 import main
 from uv_to_pipfile.uv_to_pipfile2 import parse_requirements_lines
 
@@ -86,6 +88,24 @@ def test_extras_that_another_package_asks_for(tmp_path: Path, index: Index) -> N
         "framework": ["standard"],
         "loop": None,
     }
+
+
+def test_extras_of_a_package_from_a_url(tmp_path: Path, index: Index) -> None:
+    wheel = index.wheel("tool", "1.0", requires=["leaf; extra == 'fast'"], extras=["fast"])
+    index.wheel("leaf", "1.0")
+    with serve(index.path) as server:
+        url = f"{server}/tool/{wheel.name}"
+        lock = convert(
+            tmp_path / "project",
+            index,
+            f"""
+dependencies = ["tool[fast]"]
+[tool.uv.sources]
+tool = {{ url = "{url}" }}
+""",
+        )
+    assert lock["default"].keys() == {"tool", "leaf"}
+    assert lock["default"]["tool"] == {"file": url, "hashes": [digest(wheel)], "extras": ["fast"]}
 
 
 def test_workspace_without_a_project_at_its_root(tmp_path: Path, index: Index) -> None:
@@ -256,3 +276,25 @@ def test_default_index_does_not_override_the_environment(
     assert main([f"--uv-lock={tmp_path / 'uv.lock'}", f"--python={PYTHON}"]) == 0
     lock = cast("PipfileLock", json.loads((tmp_path / "Pipfile.lock").read_text(encoding="utf-8")))
     assert lock["_meta"]["sources"][0]["url"] == "https://mirror.example.com/simple"
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["Pipfile.lock", "Pipfile", ".python-version"], "3.11"),
+        (["Pipfile", ".python-version"], "3.12"),
+        ([".python-version"], "3.13"),
+        ([], None),
+    ],
+    ids=["lock", "pipfile", "python-version", "none"],
+)
+def test_python_version_from_files(names: list[str], expected: str | None, tmp_path: Path) -> None:
+    """Use the first of the files that is there, in the order that the README gives."""
+    texts = {
+        "Pipfile.lock": json.dumps({"_meta": {"requires": {"python_version": "3.11"}}}),
+        "Pipfile": '[requires]\npython_version = "3.12"\n',
+        ".python-version": "3.13\n",
+    }
+    for name in names:
+        (tmp_path / name).write_text(texts[name], encoding="utf-8")
+    assert get_python_version(str(tmp_path)) == expected

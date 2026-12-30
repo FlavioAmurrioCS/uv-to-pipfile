@@ -12,8 +12,6 @@ template. `.copier-answers.yml` records the template version and the answers.
 
 - `src/uv_to_pipfile/uv_to_pipfile2.py`: the command line. `main()` is the
   console script, and `__main__.py` runs it for `python -m uv_to_pipfile`.
-- `src/uv_to_pipfile/uv_to_pipfile.py`: the first version, which reads `uv.lock`
-  itself. The console script doesn't use it.
 - `.pre-commit-hooks.yaml`: the hook that other repositories install.
 - `tests/`: pytest tests, named `*_test.py`.
 - `tests/vendor/pipenv/`: test cases copied from Pipenv, which
