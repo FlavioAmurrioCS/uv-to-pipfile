@@ -1,4 +1,4 @@
 ---
 kind: Fixed
-body: The index in uv's settings is used by default, as the README says. The user name and password are left out, unless `Pipfile.lock` already has them. This needs uv 0.11.20 or newer.
+body: The index in uv's settings is used by default, as the README says. The user name and password are left out, unless `Pipfile.lock` already has them.
 time: 2026-12-30T10:00:03.000000Z
