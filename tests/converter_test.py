@@ -107,6 +107,45 @@ dev = ["shared", "both"]
     assert "markers" not in lock["develop"]["shared"]
 
 
+@pytest.mark.parametrize(
+    ("args", "editable"),
+    [
+        ([], {"demo", "helper"}),
+        (["--no-editable"], set[str]()),
+        (["--no-editable-package=demo"], {"helper"}),
+        (["--no-editable-package", "demo", "--no-editable-package", "helper"], set[str]()),
+    ],
+    ids=["none", "all", "one", "two"],
+)
+def test_no_editable(args: list[str], editable: set[str], tmp_path: Path, index: Index) -> None:
+    """The project is in both exports, so the option has to change both."""
+    folder = tmp_path / "project"
+    (folder / "helper").mkdir(parents=True)
+    build = '[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
+    (folder / "helper" / "pyproject.toml").write_text(
+        f'[project]\nname = "helper"\nversion = "1.0"\n{build}', encoding="utf-8"
+    )
+    index.wheel("tool", "1.0")
+    convert(
+        folder,
+        index,
+        f"""
+dependencies = ["helper"]
+[dependency-groups]
+dev = ["tool"]
+[tool.uv.sources]
+helper = {{ path = "helper", editable = true }}
+{build}""",
+    )
+    assert main([f"--uv-lock={folder / 'uv.lock'}", f"--python={PYTHON}", *args]) == 0
+    lock = cast("PipfileLock", json.loads((folder / "Pipfile.lock").read_text(encoding="utf-8")))
+    assert lock["default"].keys() == {"demo", "helper"}
+    assert {
+        name for name, package in lock["default"].items() if package.get("editable")
+    } == editable
+    assert lock["develop"].keys() == {"tool"}
+
+
 def test_extras_that_another_package_asks_for(tmp_path: Path, index: Index) -> None:
     index.wheel("server", "1.0", requires=["loop; extra == 'fast'"], extras=["fast"])
     index.wheel("loop", "1.0")

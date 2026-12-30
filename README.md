@@ -50,6 +50,8 @@ It writes these files next to `uv.lock`:
 | `--python` | The version in `Pipfile`, `Pipfile.lock` or `.python-version`, then 3.12 |
 | `--platform` | The platform it runs on. The choices are `linux`, `darwin` and `win32` |
 | `--index-url` | The index in uv's settings, `Pipfile` or `Pipfile.lock`, then `PIP_INDEX_URL`, `UV_INDEX_URL` and PyPI |
+| `--no-editable` | Local packages are editable. `UV_NO_EDITABLE=true` does the same as the option |
+| `--no-editable-package` | None. Takes the name of one local package, and can be used more than once |
 
 ## Use uv while CI uses Pipenv
 
@@ -103,8 +105,8 @@ The command runs `uv export --locked` twice and converts the requirements:
 
 - The first run leaves out the development group and fills `default`.
 - The second run has every extra and group. The packages that aren't in
-  `default` go in `develop`. Options that `uv-to-pipfile` doesn't know go to
-  this `uv export` run.
+  `default` with the same markers go in `develop`. Options that `uv-to-pipfile`
+  doesn't know go to this `uv export` run.
 
 `uv export` leaves out the extras in requests such as `requests[socks]`. The
 command reads those from `uv.lock`.

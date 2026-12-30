@@ -145,6 +145,8 @@ class Args(NamedTuple):
     python: str | None
     index_url: str | None
     platform: str | None
+    no_editable: bool
+    no_editable_package: list[str]
 
     @staticmethod
     def parser() -> ArgumentParser:
@@ -162,6 +164,18 @@ class Args(NamedTuple):
             choices=tuple(PLATFORMS),
             help="the platform to choose versions for, when uv.lock has different ones "
             "(default: the one this runs on)",
+        )
+        parser.add_argument(
+            "--no-editable",
+            action="store_true",
+            help="list the project and other local packages as non-editable",
+        )
+        parser.add_argument(
+            "--no-editable-package",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="list this local package as non-editable, can be used more than once",
         )
         return parser
 
@@ -581,6 +595,9 @@ def uv_approach(
             "--locked",
             "--emit-index-url",
             f"--output-file={requirements_txt}",
+            # Both runs need these, or the sections would have different entries for a package.
+            *(("--no-editable",) if args.no_editable else ()),
+            *(f"--no-editable-package={name}" for name in args.no_editable_package),
         )
 
         _result = subprocess.run((*cmd, "--no-dev"), check=True, cwd=cwd, text=True)  # noqa: S603
