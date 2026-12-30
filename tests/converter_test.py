@@ -13,6 +13,7 @@ from tests.utils_test import run
 from tests.vendor.pipenv.parity.sources import Index
 from tests.vendor.pipenv.parity.sources import digest
 from tests.vendor.pipenv.parity.sources import project
+from tests.vendor.pipenv.parity.sources import serve
 from uv_to_pipfile.uv_to_pipfile2 import _marker_environments
 from uv_to_pipfile.uv_to_pipfile2 import _warn_about_platforms
 from uv_to_pipfile.uv_to_pipfile2 import get_python_version
@@ -87,6 +88,24 @@ def test_extras_that_another_package_asks_for(tmp_path: Path, index: Index) -> N
         "framework": ["standard"],
         "loop": None,
     }
+
+
+def test_extras_of_a_package_from_a_url(tmp_path: Path, index: Index) -> None:
+    wheel = index.wheel("tool", "1.0", requires=["leaf; extra == 'fast'"], extras=["fast"])
+    index.wheel("leaf", "1.0")
+    with serve(index.path) as server:
+        url = f"{server}/tool/{wheel.name}"
+        lock = convert(
+            tmp_path / "project",
+            index,
+            f"""
+dependencies = ["tool[fast]"]
+[tool.uv.sources]
+tool = {{ url = "{url}" }}
+""",
+        )
+    assert lock["default"].keys() == {"tool", "leaf"}
+    assert lock["default"]["tool"] == {"file": url, "hashes": [digest(wheel)], "extras": ["fast"]}
 
 
 def test_workspace_without_a_project_at_its_root(tmp_path: Path, index: Index) -> None:
