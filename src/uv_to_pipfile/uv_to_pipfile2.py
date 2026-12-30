@@ -604,7 +604,8 @@ def uv_approach(
         dev_flags = ("--all-extras", "--all-groups")
         _result = subprocess.run((*cmd, *dev_flags, *rest), check=True, cwd=cwd, text=True)  # noqa: S603
         all_packages, _ = parse_requirements(requirements_txt, cwd, python_version, args.platform)
-        dev_packages = {k: v for k, v in all_packages.items() if k not in default_packages}
+        # The main dependencies can need a package on fewer platforms, so compare the markers too.
+        dev_packages = {k: v for k, v in all_packages.items() if default_packages.get(k) != v}
     uv_lock = os.path.join(cwd, "uv.lock")
     _add_extras(default_packages, requested_extras(uv_lock, dev=False))
     _add_extras(dev_packages, requested_extras(uv_lock, dev=True))
