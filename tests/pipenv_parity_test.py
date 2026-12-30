@@ -252,7 +252,8 @@ def _compare(result: Result, pin: Pin, key: str, entry: Entry) -> Iterator[tuple
         yield "name", key
     if pin.hashes is not None and sorted(pin.hashes) != sorted(entry.get("hashes", [])):
         yield "hashes", entry.get("hashes")
-    if pin.extras is not None and sorted(pin.extras) != sorted(entry.get("extras", [])):
+    # Unlike the other fields, extras are wrong when the pin has none.
+    if sorted(pin.extras or ()) != sorted(entry.get("extras", [])):
         yield "extras", entry.get("extras")
     if pin.markers is not None and _active(pin.markers) != _active(entry.get("markers")):
         yield "markers", entry.get("markers")
@@ -290,6 +291,11 @@ def _differences(result: Result) -> dict[str, list[str]]:
     for category, name in result.case.forbidden:
         if _find(result, category, name):
             found.setdefault("forbidden", []).append(f"{category}/{name}")
+    names = {pin.name for pin in result.case.pins}
+    for section, packages in result.packages.items():
+        for key, entry in packages.items():
+            if key.strip() not in names and _active(entry.get("markers"))[0]:
+                found.setdefault("unexpected", []).append(f"{section}/{key}")
     urls = [source["url"].rstrip("/") for source in result.sources]
     if urls != [source["url"].rstrip("/") for source in result.declared]:
         found["sources"] = urls
