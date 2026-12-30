@@ -148,12 +148,6 @@ class Args(NamedTuple):
         return cls(**vars(namespace))
 
     @classmethod
-    def parse_args(cls, argv: list[str] | tuple[str, ...] | None = None) -> Self:
-        parser = Args.parser()
-        known_args = parser.parse_args(argv)
-        return cls._namespace_to_self(known_args)
-
-    @classmethod
     def parse_known_args(
         cls, argv: list[str] | tuple[str, ...] | None = None
     ) -> tuple[Self, list[str]]:

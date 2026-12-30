@@ -5,11 +5,9 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
+import tomllib
 from typing import TYPE_CHECKING
 from typing import cast
-
-from uv_to_pipfile.uv_to_pipfile import load_toml
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -28,12 +26,6 @@ def work_in_directory(tmp: str) -> Generator[None, None, None]:
         os.chdir(original_directory)
 
 
-@contextlib.contextmanager
-def work_in_temp_directory() -> Generator[None, None, None]:
-    with tempfile.TemporaryDirectory() as tmp, work_in_directory(tmp):
-        yield
-
-
 # uv picks its newest Python by default, and pipenv the one that runs it.
 PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 
@@ -44,7 +36,8 @@ def run(*cmd: str, cwd: str | None = None) -> None:
 
 def extract_deps(pyproject: str) -> PipfileLock:
     """Install the dependencies of a pyproject.toml with pipenv, and return its lock file."""
-    ptoml = cast("PyProject", load_toml(pyproject))
+    with open(pyproject, "rb") as f:
+        ptoml = cast("PyProject", tomllib.load(f))
     uv_source = ptoml["tool"]["uv"]["sources"]
 
     def requirements(deps: list[str]) -> list[str]:
