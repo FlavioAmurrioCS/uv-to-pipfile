@@ -1,4 +1,0 @@
----
-kind: Changed
-body: An existing `Pipfile` keeps its content. The command only updates `python_version`, and adds the package index if none is set. It reads the Python version and the index URL from the `Pipfile` first, and then from `Pipfile.lock`.
-time: 2026-12-30T18:31:00.000000Z

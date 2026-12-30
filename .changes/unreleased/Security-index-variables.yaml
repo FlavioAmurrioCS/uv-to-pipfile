@@ -1,4 +1,0 @@
----
-kind: Security
-body: A password or a token in `PIP_INDEX_URL`, `--index-url` or an older `Pipfile.lock` no longer ends up in the new `Pipfile.lock`. The command warns when it finds a password. It also removes a user name without a password, which could be a token. If a keyring needs the user name, put it in a variable, such as `https://${INDEX_USER}@host/simple`. To log in, use `~/.netrc` or variables in the `Pipfile`, such as `https://${USER}:${PASS}@host/simple`.
-time: 2026-12-30T19:00:00.000000Z

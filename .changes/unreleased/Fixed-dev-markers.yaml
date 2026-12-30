@@ -1,4 +1,0 @@
----
-kind: Fixed
-body: A dev package that the main dependencies only need on another platform is in `develop` now. Before, `pipenv sync --dev` skipped it and reported success.
-time: 2026-12-30T20:00:00.000000Z
