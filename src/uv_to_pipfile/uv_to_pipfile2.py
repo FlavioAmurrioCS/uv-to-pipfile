@@ -117,18 +117,34 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PYPI = "https://pypi.org/simple"
-# What tells the platforms apart in markers.
-PLATFORMS = (
-    {"sys_platform": "linux", "platform_system": "Linux", "os_name": "posix"},
-    {"sys_platform": "darwin", "platform_system": "Darwin", "os_name": "posix"},
-    {"sys_platform": "win32", "platform_system": "Windows", "os_name": "nt"},
-)
+# What tells the platforms apart in markers, with the usual processor of each one.
+PLATFORMS = {
+    "linux": {
+        "sys_platform": "linux",
+        "platform_system": "Linux",
+        "os_name": "posix",
+        "platform_machine": "x86_64",
+    },
+    "darwin": {
+        "sys_platform": "darwin",
+        "platform_system": "Darwin",
+        "os_name": "posix",
+        "platform_machine": "arm64",
+    },
+    "win32": {
+        "sys_platform": "win32",
+        "platform_system": "Windows",
+        "os_name": "nt",
+        "platform_machine": "AMD64",
+    },
+}
 
 
 class Args(NamedTuple):
     uv_lock: str
     python: str | None
     index_url: str | None
+    platform: str | None
 
     @staticmethod
     def parser() -> ArgumentParser:
@@ -141,6 +157,12 @@ class Args(NamedTuple):
         parser.add_argument("--uv-lock", default="uv.lock")
         parser.add_argument("--python", default=None)
         parser.add_argument("--index-url", default=None)
+        parser.add_argument(
+            "--platform",
+            choices=tuple(PLATFORMS),
+            help="the platform to choose versions for, when uv.lock has different ones "
+            "(default: the one this runs on)",
+        )
         return parser
 
     @classmethod
@@ -230,10 +252,13 @@ def _add_login(cwd: str, index_url: str) -> str:
 
 
 def parse_requirements(
-    requirements_txt: str, cwd: str, python_version: str | None = None
+    requirements_txt: str,
+    cwd: str,
+    python_version: str | None = None,
+    target: str | None = None,
 ) -> tuple[dict[str, PipenvPackage], str]:
     with open(requirements_txt) as f:
-        return parse_requirements_lines(f, cwd, python_version)
+        return parse_requirements_lines(f, cwd, python_version, target)
 
 
 def _without_credentials(url: str) -> str:
@@ -334,8 +359,13 @@ def _parse_package(package: str, hashes: list[str], cwd: str) -> tuple[str, Pipe
     return requirement.name, pkg
 
 
-def _marker_environments(python_version: str | None) -> list[dict[str, str]]:
-    """List the environments that the lock file is for, and this platform first."""
+def _marker_environments(
+    python_version: str | None, target: str | None = None
+) -> list[dict[str, str]]:
+    """List the environments that the lock file is for, with the target platform first.
+
+    Without a target, that is the platform this runs on.
+    """
     host = platform.python_version()
     match = re.search(r"\d+\.\d+(\.\d+)?", python_version or "")
     full = match.group() if match else host
@@ -343,20 +373,27 @@ def _marker_environments(python_version: str | None) -> list[dict[str, str]]:
     if full == minor:
         full = host if host.startswith(f"{minor}.") else f"{minor}.0"
     python = {"python_version": minor, "python_full_version": full}
-    return [python, *({**python, **values} for values in PLATFORMS)]
+    # Markers use this computer's value for anything that isn't set.
+    first = PLATFORMS[target] if target is not None else {}
+    return [{**python, **values} for values in (first, *PLATFORMS.values())]
 
 
 @functools.cache  # The command exports most packages twice.
 def _warn_about_platforms(name: str, chosen: str) -> None:
     logger.warning(
         "uv.lock has several versions of %s for different platforms, but Pipfile.lock can only "
-        "have one, so it has %s",
+        "have one, so it has %s. Use --platform to choose the platform.",
         name,
         chosen,
     )
 
 
-def _choose(name: str, versions: list[PipenvPackage], python_version: str | None) -> PipenvPackage:
+def _choose(
+    name: str,
+    versions: list[PipenvPackage],
+    python_version: str | None,
+    target: str | None,
+) -> PipenvPackage:
     """Choose one of the versions that uv locked for different environments.
 
     A Pipfile.lock has one entry for each package.
@@ -364,18 +401,21 @@ def _choose(name: str, versions: list[PipenvPackage], python_version: str | None
     if len(versions) == 1:
         return versions[0]
     usable: list[PipenvPackage] = []
-    for environment in _marker_environments(python_version):
+    for environment in _marker_environments(python_version, target):
         for pkg in versions:
             markers = pkg.get("markers")
             if pkg not in usable and (markers is None or Marker(markers).evaluate(environment)):
                 usable.append(pkg)
-    if len(usable) > 1:
+    if len(usable) > 1 and target is None:
         _warn_about_platforms(name, str(usable[0].get("version") or usable[0]))
     return usable[0] if usable else versions[-1]
 
 
 def parse_requirements_lines(
-    f: Iterable[str], cwd: str = ".", python_version: str | None = None
+    f: Iterable[str],
+    cwd: str = ".",
+    python_version: str | None = None,
+    target: str | None = None,
 ) -> tuple[dict[str, PipenvPackage], str]:
     """Parse the output of `uv export`, whose paths are relative to `cwd`."""
     versions: defaultdict[str, list[PipenvPackage]] = defaultdict(list)
@@ -400,7 +440,7 @@ def parse_requirements_lines(
         if markers:
             pkg["markers"] = markers.strip()
         versions[name].append(pkg)
-    return {k: _choose(k, v, python_version) for k, v in versions.items()}, index
+    return {k: _choose(k, v, python_version, target) for k, v in versions.items()}, index
 
 
 def _project_dependencies(
@@ -544,7 +584,9 @@ def uv_approach(
         )
 
         _result = subprocess.run((*cmd, "--no-dev"), check=True, cwd=cwd, text=True)  # noqa: S603
-        default_packages, index = parse_requirements(requirements_txt, cwd, python_version)
+        default_packages, index = parse_requirements(
+            requirements_txt, cwd, python_version, args.platform
+        )
 
         index_url = (
             _without_secrets(args.index_url or "")
@@ -561,11 +603,8 @@ def uv_approach(
 
         dev_flags = ("--all-extras", "--all-groups")
         _result = subprocess.run((*cmd, *dev_flags, *rest), check=True, cwd=cwd, text=True)  # noqa: S603
-        dev_packages = {
-            k: v
-            for k, v in parse_requirements(requirements_txt, cwd, python_version)[0].items()
-            if k not in default_packages
-        }
+        all_packages, _ = parse_requirements(requirements_txt, cwd, python_version, args.platform)
+        dev_packages = {k: v for k, v in all_packages.items() if k not in default_packages}
     uv_lock = os.path.join(cwd, "uv.lock")
     _add_extras(default_packages, requested_extras(uv_lock, dev=False))
     _add_extras(dev_packages, requested_extras(uv_lock, dev=True))

@@ -21,6 +21,16 @@ Add this to your `.pre-commit-config.yaml`:
     - id: uv-to-pipfile
 ```
 
+If `uv.lock` has different versions of a package for different platforms, set the
+one that you deploy to. Then the hook gives the same result on every computer:
+
+```yaml
+- id: uv-to-pipfile
+  args: [--platform, linux]
+```
+
+`linux` and `win32` mean x86-64 processors, and `darwin` means Arm.
+
 ## Use it from the command line
 
 ```sh
@@ -38,6 +48,7 @@ It writes these files next to `uv.lock`:
 | --- | --- |
 | `--uv-lock` | `uv.lock` |
 | `--python` | The version in `Pipfile`, `Pipfile.lock` or `.python-version`, then 3.12 |
+| `--platform` | The platform it runs on. The choices are `linux`, `darwin` and `win32` |
 | `--index-url` | The index in uv's settings, `Pipfile` or `Pipfile.lock`, then `PIP_INDEX_URL`, `UV_INDEX_URL` and PyPI |
 
 ## Use uv while CI uses Pipenv
@@ -112,8 +123,8 @@ command reads those from `uv.lock`.
   `https://${INDEX_USER}@host/simple`.
 - `Pipfile.lock` has one version of each package. When `uv.lock` has several, the
   command keeps the one for the Python version in `--python`. If the versions are
-  for different platforms, it keeps the one for the platform it runs on and
-  shows a warning.
+  for different platforms, it keeps the one for `--platform`. Without that
+  option, it uses the platform it runs on and shows a warning.
 - The hash in `_meta` is the one for the `Pipfile`. `pipenv verify` can't tell
   whether `Pipfile.lock` is older than `uv.lock`.
 - Pipenv before 2026.4.0 needs normalized names in the `Pipfile`, such as
