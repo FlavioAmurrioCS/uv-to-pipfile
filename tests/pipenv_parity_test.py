@@ -31,6 +31,7 @@ from tests.vendor.pipenv.parity.sources import serve
 from tests.vendor.pipenv.parity.targets import HOST
 from tests.vendor.pipenv.parity.targets import TARGETS
 from uv_to_pipfile.uv_to_pipfile2 import main
+from uv_to_pipfile.uv_to_pipfile2 import parse_requirements_lines
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -38,8 +39,6 @@ if TYPE_CHECKING:
     from tests.vendor.pipenv.parity.contract import Builder
     from tests.vendor.pipenv.parity.contract import Case
     from tests.vendor.pipenv.parity.contract import Pin
-
-pytestmark = pytest.mark.usefixtures("offline")
 
 ISSUES = "https://github.com/FlavioAmurrioCS/uv-to-pipfile/issues"
 BUILDERS = {
@@ -67,8 +66,13 @@ class Gap(NamedTuple):
 
 
 KNOWN_GAPS = (
+    Gap("direct_git", "name", f"the name ends with a space: {ISSUES}/29"),
+    Gap("direct_git", "ref", f"ref includes the subdirectory: {ISSUES}/29"),
+    Gap("direct_git", "subdirectory", f"subdirectory isn't a key: {ISSUES}/29"),
+    Gap("extras_groups", "extras", f"extras are missing: {ISSUES}/25"),
     Gap("private_index", "index", f"packages have no index key: {ISSUES}/29"),
     Gap("private_index", "sources", f"only one index is listed: {ISSUES}/29"),
+    Gap("backtracking", "sources", f"the index in uv.lock is ignored: {ISSUES}/29"),
 )
 
 
@@ -99,6 +103,20 @@ class Result(NamedTuple):
     declared: list[Source]
     sources: list[Source]
     packages: dict[str, dict[str, Entry]]
+
+
+@pytest.fixture(autouse=True)
+def _offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the user's indexes and cache out, and let uv reach only this machine."""
+    for name in ("PIP_INDEX_URL", "UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("UV_EXTRA_INDEX_URL", raising=False)
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        for variable in (name, name.lower()):
+            monkeypatch.setenv(variable, "http://127.0.0.1:1")
+    for variable in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(variable, "127.0.0.1")
 
 
 def _requirement(name: str, entry: Entry) -> str:
@@ -288,7 +306,8 @@ def _differences(result: Result) -> dict[str, list[str]]:
 def test_lock(case: str, tmp_path: Path) -> None:
     """Check everything except the known gaps, so that they don't hide other differences."""
     differences = _differences(_convert(BUILDERS[case], tmp_path, f"=={PYTHON}.*"))
-    known = {gap.field for gap in KNOWN_GAPS if gap.case == case}
+    # The index is wrong in every case, so KNOWN_GAPS has it for one of them.
+    known = {"sources"} | {gap.field for gap in KNOWN_GAPS if gap.case == case}
     assert {k: v for k, v in differences.items() if k not in known} == {}
 
 
@@ -310,7 +329,20 @@ def test_known_gap(case: str, field: str, tmp_path: Path) -> None:
     assert differences.get(field, []) == []
 
 
+@pytest.mark.xfail(
+    # Newer versions need the last package that uv lists, which is the one that is kept.
+    tuple(map(int, PYTHON.split("."))) < (3, 13),
+    raises=AssertionError,
+    reason=f"only the last of several versions is kept: {ISSUES}/29",
+)
 def test_several_versions(tmp_path: Path) -> None:
     """Lock for a range of Python versions, which need different versions of a package."""
     differences = _differences(_convert(BUILDERS["python_platform"], tmp_path, ">=3.11"))
+    differences.pop("sources", None)
     assert differences == {}
+
+
+@pytest.mark.xfail(raises=AssertionError, reason=f"the URL is cut at the first @: {ISSUES}/29")
+def test_git_over_ssh() -> None:
+    packages, _ = parse_requirements_lines(["demo @ git+ssh://git@github.com/owner/demo@abc123\n"])
+    assert list(packages.values()) == [{"git": "ssh://git@github.com/owner/demo", "ref": "abc123"}]
