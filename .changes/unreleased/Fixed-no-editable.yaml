@@ -1,4 +1,0 @@
----
-kind: Fixed
-body: The `--no-editable` and `--no-editable-package` options apply to `default` too. Before, the project stayed editable there, and v0.3.0 also listed it as non-editable in `develop`.
-time: 2026-12-30T21:00:00.000000Z
