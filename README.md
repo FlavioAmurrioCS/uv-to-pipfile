@@ -1,5 +1,9 @@
 # uv-to-pipfile
 
+[![Tests](https://github.com/FlavioAmurrioCS/uv-to-pipfile/actions/workflows/main.yaml/badge.svg?branch=main)](https://github.com/FlavioAmurrioCS/uv-to-pipfile/actions/workflows/main.yaml?query=branch%3Amain)
+[![PyPI - Version](https://img.shields.io/pypi/v/uv-to-pipfile.svg)](https://pypi.org/project/uv-to-pipfile)
+[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/uv-to-pipfile.svg)](https://pypi.org/project/uv-to-pipfile)
+
 A command and pre-commit hook that turns `uv.lock` into `Pipfile.lock`. Use
 [uv](https://github.com/astral-sh/uv) to lock and install on your computer, while
 CI and other tools keep using Pipenv.
